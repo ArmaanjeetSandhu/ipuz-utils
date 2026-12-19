@@ -5,6 +5,7 @@ import html
 import json
 import re
 import sys
+from typing import NoReturn
 
 BLOCK = "#"
 EMPTY = "0"
@@ -100,7 +101,7 @@ def print_warning(message):
     print(f"Warning: {message}", file=sys.stderr)
 
 
-def _fail(ipuz_file, reason):
+def _fail(ipuz_file, reason) -> NoReturn:
     """Reports why a file cannot be used and exits.
 
     Args:
@@ -122,8 +123,8 @@ def _is_grid(value):
 def _as_size(value):
     """Reads a grid size, which must be a whole number of at least one.
 
-    ipuz treats a string holding just a number as that number, so
-    ``"15"`` is accepted alongside ``15``.
+    ipuz treats a string holding just a number as that number, so ``"15"`` is accepted
+    alongside ``15``.
 
     Args:
         value: The value given for a width or height.
@@ -139,11 +140,10 @@ def _as_size(value):
 def _validate(data, ipuz_file):
     """Checks that parsed JSON is an ipuz crossword this code can read.
 
-    Confirms the fields the ipuz specification makes mandatory for a
-    crossword (``"version"``, ``"kind"``, ``"dimensions"`` and
-    ``"puzzle"``) and the shape of the optional ones the tools rely on.
-    Rows and columns left out of the ``"puzzle"`` grid are filled in
-    with None, which is how ipuz marks an omitted cell, so that the grid
+    Confirms the fields the ipuz specification makes mandatory for a crossword
+    (``"version"``, ``"kind"``, ``"dimensions"`` and ``"puzzle"``) and the shape of the
+    optional ones the tools rely on. Rows and columns left out of the ``"puzzle"`` grid
+    are filled in with None, which is how ipuz marks an omitted cell, so that the grid
     always matches its stated dimensions.
 
     Args:
@@ -151,8 +151,8 @@ def _validate(data, ipuz_file):
         ipuz_file: Path of the file, for error messages.
 
     Raises:
-        SystemExit: If the file is not a valid ipuz crossword, or is a
-            version or variant that is not supported.
+        SystemExit: If the file is not a valid ipuz crossword, or is a version or
+            variant that is not supported.
     """
     invalid = "is not a valid ipuz crossword"
 
@@ -256,31 +256,29 @@ def _validate(data, ipuz_file):
 def load_ipuz(ipuz_file, require=(), reject=(), warn=None, unused_fields=None):
     """Loads and parses an ipuz file, checking that it has what is needed.
 
-    As the ipuz specification requires of a program that does not
-    implement the whole format, the file is refused if it uses a feature
-    the calling tool cannot handle, and a warning naming each feature
-    the tool will ignore or lose is printed to standard error.
+    As the ipuz specification requires of a program that does not implement the whole
+    format, the file is refused if it uses a feature the calling tool cannot handle, and
+    a warning naming each feature the tool will ignore or lose is printed to standard
+    error.
 
     Args:
         ipuz_file: Path to the .ipuz file to read.
-        require: An iterable of top-level keys that must be present and
-            non-empty, drawn from ``"puzzle"``, ``"solution"``, and
-            ``"clues"``.
-        reject: An iterable of feature constants from this module. The
-            file is refused if it uses any of them.
-        warn: A mapping from feature constants to a few words saying
-            what becomes of that feature, such as ``"not drawn"``.
-        unused_fields: A pair ``(fields, consequence)`` naming top-level
-            ipuz fields the tool does not carry into its output and
-            what becomes of them, or None.
+        require: An iterable of top-level keys that must be present and non-empty, drawn
+            from ``"puzzle"``, ``"solution"``, and ``"clues"``.
+        reject: An iterable of feature constants from this module. The file is refused
+            if it uses any of them.
+        warn: A mapping from feature constants to a few words saying what becomes of
+            that feature, such as ``"not drawn"``.
+        unused_fields: A pair ``(fields, consequence)`` naming top-level ipuz fields the
+            tool does not carry into its output and what becomes of them, or None.
 
     Returns:
         The parsed puzzle data as a dictionary.
 
     Raises:
-        SystemExit: If the file cannot be found, is not valid JSON, is
-            not an ipuz crossword, lacks one of the required keys, or
-            uses a feature listed in ``reject``.
+        SystemExit: If the file cannot be found, is not valid JSON, is not an ipuz
+            crossword, lacks one of the required keys, or uses a feature listed in
+            ``reject``.
     """
     try:
         with open(ipuz_file, encoding="utf-8") as f:
@@ -336,9 +334,9 @@ def markers(data):
         data: The parsed ipuz data.
 
     Returns:
-        A tuple ``(block, empty)`` holding the file's ``"block"`` and
-        ``"empty"`` values, or the ipuz defaults of ``"#"`` and ``"0"``
-        where the file does not set them.
+        A tuple ``(block, empty)`` holding the file's ``"block"`` and ``"empty"``
+        values, or the ipuz defaults of ``"#"`` and ``"0"`` where the file does not set
+        them.
     """
     block = data.get("block")
     empty = data.get("empty")
@@ -355,8 +353,8 @@ def is_omitted(cell):
         cell: A single cell drawn from an ipuz puzzle grid.
 
     Returns:
-        True if the cell is null, or is a mapping whose ``"cell"`` is
-        null; False otherwise.
+        True if the cell is null, or is a mapping whose ``"cell"`` is null; False
+        otherwise.
     """
     if isinstance(cell, dict):
         return "cell" in cell and cell["cell"] is None
@@ -367,10 +365,9 @@ def is_block(cell, block=BLOCK):
     """Determines whether a puzzle grid cell is a block (black square).
 
     Args:
-        cell: A single cell drawn from an ipuz puzzle grid, either bare
-            or a mapping carrying its content under a ``"cell"`` key.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        cell: A single cell drawn from an ipuz puzzle grid, either bare or a mapping
+            carrying its content under a ``"cell"`` key.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
         True if the cell is a block; False otherwise.
@@ -387,8 +384,7 @@ def named_styles(data):
         data: The parsed ipuz data.
 
     Returns:
-        The file's ``"styles"`` mapping, or an empty mapping if it has
-        none.
+        The file's ``"styles"`` mapping, or an empty mapping if it has none.
     """
     styles = data.get("styles")
     return styles if isinstance(styles, dict) else {}
@@ -397,17 +393,16 @@ def named_styles(data):
 def cell_style(cell, styles=None):
     """Reads the style a puzzle grid cell carries.
 
-    A cell's ``"style"`` is either a mapping of style properties or the
-    name of one of the file's named styles.
+    A cell's ``"style"`` is either a mapping of style properties or the name of one of
+    the file's named styles.
 
     Args:
         cell: A single cell drawn from an ipuz grid.
-        styles: The file's named styles, as returned by
-            :func:`named_styles`.
+        styles: The file's named styles, as returned by :func:`named_styles`.
 
     Returns:
-        The cell's style as a mapping, which is empty if the cell has no
-        style or names one the file does not define.
+        The cell's style as a mapping, which is empty if the cell has no style or names
+        one the file does not define.
     """
     if not isinstance(cell, dict):
         return {}
@@ -424,8 +419,8 @@ def is_circle(shape):
         shape: The value of a style's ``"shapebg"`` property.
 
     Returns:
-        True if the value is the string ``"circle"``, ignoring case and
-        surrounding whitespace; False otherwise.
+        True if the value is the string ``"circle"``, ignoring case and surrounding
+        whitespace; False otherwise.
     """
     return isinstance(shape, str) and shape.strip().lower() == _CIRCLE_SHAPE
 
@@ -435,12 +430,10 @@ def is_circled(cell, styles=None):
 
     Args:
         cell: A single cell drawn from an ipuz puzzle grid.
-        styles: The file's named styles, as returned by
-            :func:`named_styles`.
+        styles: The file's named styles, as returned by :func:`named_styles`.
 
     Returns:
-        True if the cell's style draws a circle behind it; False
-        otherwise.
+        True if the cell's style draws a circle behind it; False otherwise.
     """
     return is_circle(cell_style(cell, styles).get("shapebg"))
 
@@ -452,8 +445,7 @@ def grid_dimensions(grid):
         grid: A 2-D list, whose rows may be ragged.
 
     Returns:
-        A tuple ``(rows, cols)`` where ``cols`` is the width of the
-        widest row.
+        A tuple ``(rows, cols)`` where ``cols`` is the width of the widest row.
     """
     rows = len(grid)
     cols = max(len(row) for row in grid) if rows > 0 else 0
@@ -463,18 +455,17 @@ def grid_dimensions(grid):
 def make_is_playable(puzzle, block=BLOCK):
     """Returns an ``is_playable`` function bound to the given puzzle grid.
 
-    The returned function determines whether a grid cell is a playable
-    (white) square, i.e., within bounds, not omitted, and not a block.
+    The returned function determines whether a grid cell is a playable (white) square,
+    i.e., within bounds, not omitted, and not a block.
 
     Args:
-        puzzle: A 2-D list representing the crossword grid, as found
-            in the ``"puzzle"`` key of an ipuz file.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        puzzle: A 2-D list representing the crossword grid, as found in the ``"puzzle"``
+            key of an ipuz file.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A callable ``is_playable(r, c) -> bool`` that accepts
-        zero-indexed row and column coordinates.
+        A callable ``is_playable(r, c) -> bool`` that accepts zero-indexed row and
+        column coordinates.
     """
     rows, cols = grid_dimensions(puzzle)
 
@@ -505,8 +496,8 @@ def make_is_playable(puzzle, block=BLOCK):
 def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
     """Finds every Across and Down entry in a puzzle grid.
 
-    Walks the grid in reading order applying standard crossword
-    numbering, and records the cells belonging to each entry.
+    Walks the grid in reading order applying standard crossword numbering, and records
+    the cells belonging to each entry.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
@@ -514,13 +505,10 @@ def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
         empty: The file's ``"empty"`` marker.
 
     Returns:
-        A list of dictionaries, each with keys ``"direction"``,
-        ``"number"``, ``"label"``, and ``"cells"``. ``"number"`` is the
-        entry's number under standard numbering, ``"label"`` is the
-        label the grid itself gives the entry's first cell (or the
-        standard number as a string if that cell is unlabelled), and
-        ``"cells"`` is the ordered list of ``(row, col)`` coordinates
-        the entry occupies.
+        A list of dictionaries, each with keys ``"direction"``, ``"number"``,
+        ``"label"``, and ``"cells"``. ``"number"`` is the entry's number under standard
+        numbering, ``"label"`` is the label the grid itself gives the entry's first cell
+        (or the standard number as a string if that cell is the entry occupies.
     """
     is_playable = make_is_playable(puzzle, block)
     rows, cols = grid_dimensions(puzzle)
@@ -577,15 +565,14 @@ def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
 def cell_value(cell, block=BLOCK, empty=EMPTY):
     """Unwraps the text held by a cell of an ipuz solution grid.
 
-    A solution cell may be a bare string, the file's block or empty
-    marker, or a mapping carrying the letter under a ``"value"`` key
-    alongside styling information. Cells holding several values or a
-    value per direction cannot be reduced to one string; tools that read
-    solutions refuse such files through ``load_ipuz``.
+    A solution cell may be a bare string, the file's block or empty marker, or a mapping
+    carrying the letter under a ``"value"`` key alongside styling information. Cells
+    holding several values or a value per direction cannot be reduced to one string;
+    tools that read solutions refuse such files through ``load_ipuz``.
 
-    Crossword Compiler also repeats each square's clue number under a
-    ``"cell"`` key, which ipuz defines only for the puzzle grid. The key
-    holds no part of the answer, so it is ignored.
+    Crossword Compiler also repeats each square's clue number under a ``"cell"`` key,
+    which ipuz defines only for the puzzle grid. The key holds no part of the answer, so
+    it is ignored.
 
     Args:
         cell: A single cell drawn from an ipuz solution grid.
@@ -593,8 +580,8 @@ def cell_value(cell, block=BLOCK, empty=EMPTY):
         empty: The file's ``"empty"`` marker.
 
     Returns:
-        The cell's text as a string, or an empty string if the cell is
-        omitted, empty, or a block.
+        The cell's text as a string, or an empty string if the cell is omitted, empty,
+        or a block.
     """
     if isinstance(cell, dict):
         cell = cell.get("value")
@@ -611,22 +598,20 @@ def cell_value(cell, block=BLOCK, empty=EMPTY):
 def cell_label(cell, empty=EMPTY, block=BLOCK):
     """Reads the number, if any, that a puzzle grid cell is labelled with.
 
-    An ipuz puzzle cell holds either the value of the file's ``"empty"``
-    key (meaning an unnumbered white square), a block, or the entry
-    number the square starts, given as a number or a string. The cell
-    may also be a mapping carrying that value under a ``"cell"`` key
-    alongside styling information.
+    An ipuz puzzle cell holds either the value of the file's ``"empty"`` key (meaning an
+    unnumbered white square), a block, or the entry number the square starts, given as a
+    number or a string. The cell may also be a mapping carrying that value under a
+    ``"cell"`` key alongside styling information.
 
     Args:
         cell: A single cell drawn from an ipuz puzzle grid.
-        empty: The file's ``"empty"`` marker, which labels an unnumbered
-            white square. Defaults to the ipuz default of ``"0"``.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        empty: The file's ``"empty"`` marker, which labels an unnumbered white square.
+            Defaults to the ipuz default of ``"0"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        The cell's label as a string, or an empty string if the cell is
-        a block or carries no number.
+        The cell's label as a string, or an empty string if the cell is a block or
+        carries no number.
     """
     if is_omitted(cell) or is_block(cell, block):
         return ""
@@ -651,8 +636,8 @@ def letter_at(solution, r, c, block=BLOCK, empty=EMPTY):
         empty: The file's ``"empty"`` marker.
 
     Returns:
-        The uppercase letter occupying the cell, or an empty string if
-        the cell is missing or empty.
+        The uppercase letter occupying the cell, or an empty string if the cell is
+        missing or empty.
     """
     try:
         cell = solution[r][c]
@@ -665,16 +650,15 @@ def letter_at(solution, r, c, block=BLOCK, empty=EMPTY):
 def split_direction(key):
     """Splits a key of the ipuz ``"clues"`` mapping into its two parts.
 
-    A key is a direction such as ``"Across"``, optionally followed by a
-    colon and the heading to show solvers instead, as in
-    ``"Across:Horizontales"``.
+    A key is a direction such as ``"Across"``, optionally followed by a colon and the
+    heading to show solvers instead, as in ``"Across:Horizontales"``.
 
     Args:
         key: A key of the ``"clues"`` mapping.
 
     Returns:
-        A tuple ``(direction, heading)``, where ``heading`` is the
-        direction itself if the key gives no other.
+        A tuple ``(direction, heading)``, where ``heading`` is the direction itself if
+        the key gives no other.
     """
     direction, _, heading = key.partition(":")
     return direction, heading or direction
@@ -688,9 +672,8 @@ def clue_group(clues, direction):
         direction: The direction wanted, such as ``"Across"``.
 
     Returns:
-        A tuple ``(key, clue_list)`` holding the key the direction is
-        filed under and its clues, or ``(direction, [])`` if the file
-        has no clues for that direction.
+        A tuple ``(key, clue_list)`` holding the key the direction is filed under and
+        its clues, or ``(direction, [])`` if the file has no clues for that direction.
     """
     for key, group in (clues or {}).items():
         if split_direction(key)[0] == direction:
@@ -702,8 +685,8 @@ def clue_number(clue):
     """Extracts the entry number from an ipuz clue in any common format.
 
     Args:
-        clue: A clue in ipuz form: a ``[number, text]`` pair, a mapping
-            with a ``"number"`` key, or a bare string.
+        clue: A clue in ipuz form: a ``[number, text]`` pair, a mappingwith a
+            ``"number"`` key, or a bare string.
 
     Returns:
         The clue number as a string, or None if no number is present.
@@ -723,9 +706,9 @@ def clue_heading(clue):
         clue: A clue in ipuz form.
 
     Returns:
-        The clue's ``"label"`` if it has one, otherwise its number, or
-        its numbers joined with ampersands if it serves several
-        entries. An empty string if the clue has none of these.
+        The clue's ``"label"`` if it has one, otherwise its number, or its numbers
+        joined with ampersands if it serves several entries. An empty string if the clue
+        has none of these.
     """
     if isinstance(clue, dict):
         if clue.get("label") is not None:
@@ -740,8 +723,8 @@ def clue_text(clue):
     """Extracts the clue text from an ipuz clue in any common format.
 
     Args:
-        clue: A clue in ipuz form: a ``[number, text]`` pair, a mapping
-            with a ``"clue"`` key, or a bare string.
+        clue: A clue in ipuz form: a ``[number, text]`` pair, a mapping with a
+            ``"clue"`` key, or a bare string.
 
     Returns:
         The clue text as a string.
@@ -756,9 +739,8 @@ def clue_text(clue):
 def rebuild_clue(original, number, text):
     """Rebuilds a clue with a new number and text, keeping its format.
 
-    A clue given as a mapping keeps its other fields, except those that
-    name other clues or grid positions, which a new numbering would
-    leave pointing at the wrong place.
+    A clue given as a mapping keeps its other fields, except those that name other clues
+    or grid positions, which a new numbering would leave pointing at the wrong place.
 
     Args:
         original: The existing clue to rebuild.
@@ -783,15 +765,15 @@ def rebuild_clue(original, number, text):
 def plain_text(text):
     """Reduces an ipuz HTML string to plain text.
 
-    ipuz text fields are HTML: they may use a small set of formatting
-    tags, and write ``&``, ``<`` and ``>`` as character entities.
+    ipuz text fields are HTML: they may use a small set of formatting tags, and write
+    ``&``, ``<`` and ``>`` as character entities.
 
     Args:
         text: The HTML string, or None.
 
     Returns:
-        The text with line breaks turned into spaces, formatting tags
-        removed, and character entities decoded.
+        The text with line breaks turned into spaces, formatting tags removed, and
+        character entities decoded.
     """
     if text is None:
         return ""
@@ -809,8 +791,7 @@ def describe_feature(feature, details=()):
         details: The specifics found by :func:`detect_features`.
 
     Returns:
-        The feature's description, followed in brackets by its details
-        if there are any.
+        The feature's description, followed in brackets by its details if there are any.
     """
     description = _FEATURE_DESCRIPTIONS[feature]
     if details:
@@ -821,17 +802,16 @@ def describe_feature(feature, details=()):
 def detect_features(data):
     """Finds the optional ipuz crossword features a puzzle makes use of.
 
-    Circled squares are recognised in the puzzle grid, where ipuz
-    defines cell styles. A circle style in the solution grid is reported
-    as an ordinary cell style.
+    Circled squares are recognised in the puzzle grid, where ipuz defines cell styles. A
+    circle style in the solution grid is reported as an ordinary cell style.
 
     Args:
         data: The parsed ipuz data, already checked by ``load_ipuz``.
 
     Returns:
-        A dictionary mapping each feature constant found to a set of
-        strings giving specifics, such as the style names or clue
-        fields involved. The set is empty where there is nothing to add.
+        A dictionary mapping each feature constant found to a set of strings giving
+        specifics, such as the style names or clue fields involved. The set is empty
+        where there is nothing to add.
     """
     found = {}
 
@@ -942,8 +922,8 @@ def single_file_parser(description):
         description: The help text describing what the tool does.
 
     Returns:
-        An ``argparse.ArgumentParser`` carrying a single positional
-        ``ipuz_file`` argument.
+        An ``argparse.ArgumentParser`` carrying a single positional ``ipuz_file``
+        argument.
     """
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("ipuz_file", help="Path to the .ipuz file to read.")
@@ -953,15 +933,15 @@ def single_file_parser(description):
 def print_bar_chart(rows, rule_width, max_bar_width=40):
     """Prints a labelled horizontal bar chart between two rules.
 
-    Bars are scaled down proportionally if the largest count would
-    otherwise overflow ``max_bar_width``, and every non-zero count is
-    given at least one block so that it stays visible.
+    Bars are scaled down proportionally if the largest count would otherwise overflow
+    ``max_bar_width``, and every non-zero count is given at least one block so that it
+    stays visible.
 
     Args:
-        rows: An iterable of ``(label, count)`` pairs, already sorted
-            and with labels padded to a common width by the caller.
-        rule_width: Width in characters of the horizontal rules drawn
-            above and below the chart.
+        rows: An iterable of ``(label, count)`` pairs, already sorted and with labels
+            padded to a common width by the caller.
+        rule_width: Width in characters of the horizontal rules drawn above and below
+            the chart.
         max_bar_width: The longest bar to draw, in characters.
 
     Returns:

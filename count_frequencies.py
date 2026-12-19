@@ -16,11 +16,10 @@ from shared import (
 def count_letter_frequencies(solution, block=BLOCK, empty=EMPTY):
     """Counts letter frequencies in a puzzle's solution grid.
 
-    Tallies how many times each uppercase letter A-Z appears in the
-    solution grid. Solution cells may be plain strings or dicts with a
-    "value" key; non-alphabetic characters (blocks, empty cells,
-    punctuation) are ignored. A cell holding several letters (a rebus)
-    contributes each of them.
+    Tallies how many times each uppercase letter A-Z appears in the solution grid.
+    Solution cells may be plain strings or dicts with a "value" key; non-alphabetic
+    characters (blocks, empty cells, punctuation) are ignored. A cell holding several
+    letters (a rebus) contributes each of them.
 
     Args:
         solution: A 2-D list representing the solution grid.
@@ -28,8 +27,8 @@ def count_letter_frequencies(solution, block=BLOCK, empty=EMPTY):
         empty: The file's ``"empty"`` marker.
 
     Returns:
-        A ``collections.Counter`` mapping each uppercase letter found to
-        the number of times it appears in the solution grid.
+        A ``collections.Counter`` mapping each uppercase letter found to the number of
+        times it appears in the solution grid.
     """
     letter_counts = Counter()
 

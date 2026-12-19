@@ -18,16 +18,15 @@ def count_clue_fills(clues):
     """Counts the number of Across and Down fills clued in a puzzle.
 
     The clue lists are found whatever heading the file gives them, so
-    ``"Across:Horizontales"`` counts as Across. A clue shared by several
-    entries, listed under a ``"numbers"`` key, counts once per entry.
+    ``"Across:Horizontales"`` counts as Across. A clue shared by several entries, listed
+    under a ``"numbers"`` key, counts once per entry.
 
     Args:
         clues: The ``"clues"`` mapping from an ipuz file.
 
     Returns:
-        A tuple ``(across_fills, down_fills, total_fills)`` containing
-        the number of Across fills clued, the number of Down fills
-        clued, and their sum.
+        A tuple ``(across_fills, down_fills, total_fills)`` containing the number of
+        Across fills clued, the number of Down fills clued, and their sum.
     """
 
     def count(direction):
@@ -50,17 +49,16 @@ def count_clue_fills(clues):
 def count_fill_lengths(puzzle, block=BLOCK):
     """Counts how many fills exist of each length in a puzzle grid.
 
-    Walks each Across and Down entry, determined by standard crossword
-    numbering rules, to tally how many fills exist for each fill length.
+    Walks each Across and Down entry, determined by standard crossword numbering rules,
+    to tally how many fills exist for each fill length.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A ``collections.Counter`` mapping each fill length found to the
-        number of fills of that length.
+        A ``collections.Counter`` mapping each fill length found to the number of fills
+        of that length.
     """
     return Counter(len(entry["cells"]) for entry in extract_entries(puzzle, block))
 
@@ -70,13 +68,11 @@ def find_short_entries(puzzle, block=BLOCK):
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A list of ``(direction, row, col)`` tuples in grid reading
-        order, where ``row`` and ``col`` are the zero-indexed
-        coordinates of the entry's first cell.
+        A list of ``(direction, row, col)`` tuples in grid reading order, where ``row``
+        and ``col`` are the zero-indexed coordinates of the entry's first cell.
     """
     short_entries = []
 

@@ -15,7 +15,7 @@ SYMMETRIES = (
         "key": "diagonal",
         "label": "Symmetry about the diagonal",
         "square_only": True,
-        "transform": lambda r, c, rows, cols: (c, r),
+        "transform": lambda r, c, _rows, _cols: (c, r),
     },
     {
         "key": "antidiagonal",
@@ -27,13 +27,13 @@ SYMMETRIES = (
         "key": "vertical",
         "label": "Vertical mirror symmetry",
         "square_only": False,
-        "transform": lambda r, c, rows, cols: (r, cols - 1 - c),
+        "transform": lambda r, c, _rows, cols: (r, cols - 1 - c),
     },
     {
         "key": "horizontal",
         "label": "Horizontal mirror symmetry",
         "square_only": False,
-        "transform": lambda r, c, rows, cols: (rows - 1 - r, c),
+        "transform": lambda r, c, rows, _cols: (rows - 1 - r, c),
     },
     {
         "key": "rot180",
@@ -45,7 +45,7 @@ SYMMETRIES = (
         "key": "rot90",
         "label": "90° rotational symmetry",
         "square_only": True,
-        "transform": lambda r, c, rows, cols: (c, rows - 1 - r),
+        "transform": lambda r, c, rows, _cols: (c, rows - 1 - r),
     },
 )
 
@@ -177,7 +177,8 @@ if __name__ == "__main__":
     for result in symmetry_results:
         if result["holds"] is SQUARE_ONLY:
             print(
-                f"✗ {result['label']:<{width}}  (Not possible, since the grid is not square)"
+                f"✗ {result['label']:<{width}}  "
+                "(Not possible, since the grid is not square)"
             )
         elif result["holds"]:
             print(f"✓ {result['label']:<{width}}")

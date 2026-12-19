@@ -1,15 +1,11 @@
 import argparse
 import math
 import os
-import random
-import struct
 import sys
 import textwrap
 
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import simpleSplit
-from reportlab.pdfbase import pdfdoc, pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFError, TTFont
 from reportlab.pdfgen import canvas
 
 from shared import (
@@ -55,47 +51,7 @@ UNPRINTED_FIELDS = (
     "clueplacement",
 )
 
-ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-PAPER_FONT = os.path.join(ASSETS_DIR, "font.ttf")
-PAPER_FONT_NAME = "PaperFont"
-
-PAPER_TONE = (0.903, 0.899, 0.91)
-
-PAPER_BUMPS = {
-    "density": 0.1,
-    "radius": (0.6, 1.9),
-    "sides": 6,
-    "relief": 0.35,
-    "dark": (0.05, 0.09),
-    "light": (0.25, 0.4),
-}
-PAPER_FINE_FLECKS = {
-    "density": 2.0,
-    "radius": (0.12, 0.42),
-    "dark": (0.05, 0.09, 0.14),
-    "light": (0.35, 0.6, 0.85),
-}
-PAPER_FLECKS = {
-    "density": 0.6,
-    "radius": (0.25, 0.7),
-    "dark": (0.03, 0.06),
-    "light": (0.25, 0.45),
-}
-
-PAPER_GRAIN = (
-    {"tile": 29, "angle": 17, "specks": (PAPER_BUMPS,)},
-    {"tile": 37, "angle": -29, "specks": (PAPER_BUMPS,)},
-    {"tile": 31, "angle": 61, "specks": (PAPER_FINE_FLECKS, PAPER_FLECKS)},
-)
-
-PAPER_MOTTLES = 70
-PAPER_MOTTLE_RADIUS = (25, 90)
-PAPER_MOTTLE_STRENGTH = (0.08, 0.11)
-PAPER_MESH_STEP = 12
-
-PAPER_SEED = 7
-PAPER_GRAIN_FORM = "PaperGrain"
-SPECK_UNITS = 100
+NOT_DRAWN = "not drawn"
 
 GRID_LINE_WIDTH = 1
 
@@ -187,243 +143,6 @@ def draw_circle(c, x, y, cell_size, label=None):
     c.restoreState()
 
 
-def load_paper_font():
-    """Register the font used for solution letters in the paper look.
-
-    Returns:
-        None
-
-    Raises:
-        SystemExit: If the font is missing or cannot be read; the program prints an
-            error message and exits with status code 1.
-    """
-    try:
-        pdfmetrics.registerFont(TTFont(PAPER_FONT_NAME, PAPER_FONT))
-    except TTFError:
-        print(f"Error: '{PAPER_FONT}' is missing or is not a usable TrueType font.")
-        sys.exit(1)
-
-
-def paper_shade(toward, strength):
-    """Blend the paper tone toward black or white.
-
-    Args:
-        toward (float): 0.0 to darken toward black, 1.0 to lighten toward white.
-        strength (float): How far to blend, from 0.0 (paper) to 1.0 (`toward`).
-
-    Returns:
-        tuple[float, float, float]: The blended RGB colour.
-    """
-    return tuple(t + (toward - t) * strength for t in PAPER_TONE)
-
-
-def make_grain_pattern(rng, tile, angle, specks):
-    """Build one grain pattern as a PDF tiling pattern.
-
-    The specks are generated into one tile, which the viewer repeats across whatever
-    area the pattern fills. A speck that crosses an edge of the tile is also drawn on
-    the opposite edge, so the tile joins its neighbours without a seam. Specks of the
-    same colour are gathered into one path, so the whole tile is only a handful of fill
-    operations.
-
-    Args:
-        rng (random.Random): Source of randomness for speck placement.
-        tile, angle, specks: The pattern's settings; see ``PAPER_GRAIN``.
-
-    Returns:
-        PDFStream: The pattern, ready to add to a document.
-    """
-    content = [f"{1 / SPECK_UNITS} 0 0 {1 / SPECK_UNITS} 0 0 cm"]
-
-    def add_speck(path, x, y, corners, reach):
-        for dx in (-tile, 0, tile):
-            for dy in (-tile, 0, tile):
-                cx, cy = x + dx, y + dy
-                if -reach <= cx <= tile + reach and -reach <= cy <= tile + reach:
-                    points = [
-                        (round((cx + px) * SPECK_UNITS), round((cy + py) * SPECK_UNITS))
-                        for px, py in corners
-                    ]
-                    path.append(
-                        f"{points[0][0]} {points[0][1]} m "
-                        + " ".join(f"{px} {py} l" for px, py in points[1:])
-                        + " h"
-                    )
-
-    for kind in specks:
-        dark, light = kind["dark"], kind["light"]
-        sides, relief = kind.get("sides", 4), kind.get("relief", 0)
-        colors = [paper_shade(0.0, s) for s in dark]
-        colors += [paper_shade(1.0, s) for s in light]
-        paths = [[] for _ in colors]
-
-        step = 2 * math.pi / sides
-        for _ in range(int(kind["density"] * tile * tile)):
-            r = rng.uniform(*kind["radius"])
-            x, y = rng.uniform(0, tile), rng.uniform(0, tile)
-            start = rng.uniform(0, 2 * math.pi)
-            corners = []
-            for i in range(sides):
-                a = start + step * (i + rng.uniform(-0.3, 0.3))
-                d = r * rng.uniform(0.6, 1.0)
-                corners.append((d * math.cos(a), d * math.sin(a)))
-
-            if relief:
-                shift = relief * r
-                shadow = paths[rng.randrange(len(dark))]
-                highlight = paths[len(dark) + rng.randrange(len(light))]
-                add_speck(shadow, x + shift, y - shift, corners, r + shift)
-                add_speck(highlight, x - shift, y + shift, corners, r + shift)
-            else:
-                add_speck(paths[rng.randrange(len(colors))], x, y, corners, r)
-
-        for color, path in zip(colors, paths, strict=False):
-            if path:
-                content.append("{:.4f} {:.4f} {:.4f} rg".format(*color))
-                content.extend(path)
-                content.append("f")
-
-    cos = round(math.cos(math.radians(angle)), 6)
-    sin = round(math.sin(math.radians(angle)), 6)
-    return pdfdoc.PDFStream(
-        dictionary=pdfdoc.PDFDictionary(
-            {
-                "Type": pdfdoc.PDFName("Pattern"),
-                "PatternType": 1,
-                "PaintType": 1,
-                "TilingType": 1,
-                "BBox": pdfdoc.PDFArray([0, 0, tile, tile]),
-                "XStep": tile,
-                "YStep": tile,
-                "Matrix": pdfdoc.PDFArray([cos, sin, -sin, cos, 0, 0]),
-                "Resources": pdfdoc.PDFDictionary({}),
-            }
-        ),
-        content="\n".join(content),
-        filters=[pdfdoc.PDFZCompress],
-    )
-
-
-def make_mottled_tone(rng, page_width, page_height):
-    """Build the paper tone and its mottling as one smooth mesh gradient.
-
-    Scatters soft patches over the page, adds up how much they darken or lighten each
-    corner of a fine grid, and gives the viewer the colour at every corner. The viewer
-    shades smoothly between corners, so there are no edges to see at any zoom, and the
-    whole page is one operation.
-
-    The shading object is written by hand: a lattice-form Gouraud-shaded triangle mesh
-    (shading type 5), with each corner packed as 16-bit coordinates and colours.
-
-    Args:
-        rng (random.Random): Source of randomness for the patches.
-        page_width (float): Width of the page in points.
-        page_height (float): Height of the page in points.
-
-    Returns:
-        PDFStream: The shading, ready to paint with ``canvas.shade``.
-    """
-    patches = []
-    for _ in range(PAPER_MOTTLES):
-        r = rng.uniform(*PAPER_MOTTLE_RADIUS)
-        x = rng.uniform(-r / 2, page_width + r / 2)
-        y = rng.uniform(-r / 2, page_height + r / 2)
-        darken = rng.random() < 0.5
-        strength = PAPER_MOTTLE_STRENGTH[0 if darken else 1] * rng.uniform(0.3, 1.0)
-        patches.append((x, y, r, -strength if darken else strength))
-
-    cols = math.ceil(page_width / PAPER_MESH_STEP) + 1
-    rows = math.ceil(page_height / PAPER_MESH_STEP) + 1
-    top = 0xFFFF
-    data = bytearray()
-    for j in range(rows):
-        y = page_height * j / (rows - 1)
-        for i in range(cols):
-            x = page_width * i / (cols - 1)
-            shift = 0.0
-            for px, py, r, strength in patches:
-                d2 = ((x - px) ** 2 + (y - py) ** 2) / (r * r)
-                if d2 < 1:
-                    shift += strength * (1 - d2) ** 2
-            color = paper_shade(0.0 if shift < 0 else 1.0, min(abs(shift), 1.0))
-            data += struct.pack(
-                ">5H",
-                round(top * i / (cols - 1)),
-                round(top * j / (rows - 1)),
-                *(round(top * channel) for channel in color),
-            )
-
-    return pdfdoc.PDFStream(
-        dictionary=pdfdoc.PDFDictionary(
-            {
-                "ShadingType": 5,
-                "ColorSpace": pdfdoc.PDFName("DeviceRGB"),
-                "BitsPerCoordinate": 16,
-                "BitsPerComponent": 16,
-                "VerticesPerRow": cols,
-                "Decode": pdfdoc.PDFArray(
-                    [0, page_width, 0, page_height, 0, 1, 0, 1, 0, 1]
-                ),
-            }
-        ),
-        content=bytes(data),
-        filters=[pdfdoc.PDFZCompress],
-    )
-
-
-def define_paper(c, page_width, page_height):
-    """Prepare the paper grain once for the whole document.
-
-    Defines the grain patterns, and a form that fills the page with each of them in
-    turn, so every page can draw the grain with a single reference to that form.
-
-    Args:
-        c (canvas.Canvas): The canvas to prepare.
-        page_width (float): Width of the page in points.
-        page_height (float): Height of the page in points.
-
-    Returns:
-        random.Random: Source of randomness for the per-page mottling, seeded so that
-            the same puzzle always gives the same PDF.
-    """
-    rng = random.Random(PAPER_SEED)
-    patterns = {}
-    for i, settings in enumerate(PAPER_GRAIN):
-        pattern = make_grain_pattern(rng, **settings)
-        patterns[f"Grain{i}"] = c._doc.Reference(pattern, f"PaperGrainPattern{i}")
-
-    c.beginForm(PAPER_GRAIN_FORM, 0, 0, page_width, page_height)
-    for name in patterns:
-        c.addLiteral(f"/Pattern cs /{name} scn 0 0 {page_width} {page_height} re f")
-    c.endForm()
-
-    form = c._doc.idToObject[c._doc.getXObjectName(PAPER_GRAIN_FORM)]
-    form.Resources = pdfdoc.PDFResourceDictionary(Pattern=patterns)
-    return rng
-
-
-def draw_paper(c, page_width, page_height, rng):
-    """Cover the current page with the paper look.
-
-    Paints the paper tone with a different mottling on each page, then the grain
-    prepared by ``define_paper``.
-
-    Args:
-        c (canvas.Canvas): The canvas to draw on, already prepared with
-            ``define_paper``.
-        page_width (float): Width of the page in points.
-        page_height (float): Height of the page in points.
-        rng (random.Random): Source of randomness for the mottling.
-
-    Returns:
-        None
-    """
-    c.saveState()
-    c.shade(make_mottled_tone(rng, page_width, page_height))
-    c.doForm(PAPER_GRAIN_FORM)
-    c.restoreState()
-
-
 def solution_answers(puzzle, solution, block, empty):
     """Read the answer to every entry of a puzzle from its solution grid.
 
@@ -476,9 +195,7 @@ def read_details(details_file):
     return [line.rstrip() for line in lines if line.strip()]
 
 
-def draw_submission_pages(
-    c, groups, answers, left, right, page_height, draw_background
-):
+def draw_submission_pages(c, groups, answers, left, right, page_height):
     """Draw the clue and solution pages that follow a submission's grid page.
 
     Every clue is set in a left column, left-aligned, with its solution opposite it
@@ -496,7 +213,6 @@ def draw_submission_pages(
         left (float): The x coordinate of the left edge of the clue column.
         right (float): The x coordinate of the right edge of the solution column.
         page_height (float): Height of the page in points.
-        draw_background (callable): Called after each new page is started.
 
     Returns:
         None
@@ -546,14 +262,12 @@ def draw_submission_pages(
     text_width = total_width - answer_width - SUBMISSION_COLUMN_GAP - number_width
 
     c.showPage()
-    draw_background()
     y = top
 
     def make_room(needed):
         nonlocal y
         if y - needed < SUBMISSION_BOTTOM:
             c.showPage()
-            draw_background()
             y = top
 
     for index, (heading, entries) in enumerate(rows):
@@ -590,7 +304,6 @@ def create_crossword_pdf(
     pdf_file,
     orientation="right",
     show_solution=False,
-    paper=False,
     submission=False,
     details_file=None,
 ):
@@ -615,10 +328,6 @@ def create_crossword_pdf(
             "right" (the default) to place the grid on the right side of the page with
             clues to its left.
         show_solution (bool, optional): Whether to fill the grid with the solution.
-        paper (bool, optional): Whether to give the PDF a paper look: every page is
-            backed by a textured paper, drawn in vector graphics, which shows through
-            the open cells of the grid. The solution letters are set in
-            ``assets/font.ttf``, which is looked up next to this script.
         submission (bool, optional): Whether to lay the PDF out for submitting the
             puzzle. The first page carries only the author's name, in its top-left
             corner, and the solved grid, centred on the page. The pages after it list
@@ -636,9 +345,8 @@ def create_crossword_pdf(
 
     Raises:
         SystemExit: If `ipuz_file` cannot be found, cannot be parsed, or uses a feature
-            that cannot be drawn, or if the paper font is needed but missing or
-            unreadable, or if `details_file` cannot be read; the program prints an error
-            message and exits with status code 1
+            that cannot be drawn, or if `details_file` cannot be read; the program
+            prints an error message and exits with status code 1
     """
     details = read_details(details_file) if submission and details_file else []
 
@@ -662,10 +370,10 @@ def create_crossword_pdf(
         require=require,
         reject=reject,
         warn={
-            STYLES: "not drawn",
-            ORIENTED_STYLES: "not drawn",
-            GIVENS: "not drawn",
-            ZONES: "not drawn",
+            STYLES: NOT_DRAWN,
+            ORIENTED_STYLES: NOT_DRAWN,
+            GIVENS: NOT_DRAWN,
+            ZONES: NOT_DRAWN,
             FORMATTING: "shown as plain text",
             CLUE_FIELDS: "not shown",
         },
@@ -676,25 +384,11 @@ def create_crossword_pdf(
     if directory:
         os.makedirs(directory, exist_ok=True)
 
-    if paper and show_solution:
-        load_paper_font()
-    letter_font = PAPER_FONT_NAME if paper else "Helvetica-Bold"
-    letter_color = (0.15, 0.15, 0.15) if paper else (0.3, 0.3, 0.3)
+    letter_font = "Helvetica-Bold"
+    letter_color = (0.3, 0.3, 0.3)
 
     c = canvas.Canvas(pdf_file, pagesize=letter)
     page_width, page_height = letter
-    paper_rng = define_paper(c, page_width, page_height) if paper else None
-
-    def draw_background():
-        """Cover the current page with the paper look, if it is in use.
-
-        Returns:
-            None
-        """
-        if paper:
-            draw_paper(c, page_width, page_height, paper_rng)
-
-    draw_background()
 
     title = "Crossword Puzzle"
     if data.get("title") is not None:
@@ -708,6 +402,9 @@ def create_crossword_pdf(
     solution = data.get("solution") or []
     block, empty = markers(data)
     styles = named_styles(data)
+
+    right_area_x = 0
+    content_start_y = 0
 
     if submission:
         cell_size = min(SUBMISSION_GRID_WIDTH / cols, SUBMISSION_GRID_MAX_HEIGHT / rows)
@@ -770,7 +467,7 @@ def create_crossword_pdf(
                 c.rect(x, y, cell_size, cell_size, fill=1)
             else:
                 c.setFillColorRGB(1, 1, 1)
-                c.rect(x, y, cell_size, cell_size, fill=0 if paper else 1)
+                c.rect(x, y, cell_size, cell_size, fill=1)
                 c.setFillColorRGB(0, 0, 0)
 
                 label = cell_label(cell_val, empty, block)
@@ -814,7 +511,6 @@ def create_crossword_pdf(
             start_x_grid,
             start_x_grid + grid_width_points,
             page_height,
-            draw_background,
         )
         c.save()
         print(f"Successfully created {pdf_file}")
@@ -882,7 +578,6 @@ def create_crossword_pdf(
                     current_y_clue = columns[col_idx]["y"]
                 else:
                     c.showPage()
-                    draw_background()
                     columns = [
                         {"x": 30, "y": page_height - 50},
                         {"x": 165, "y": page_height - 50},
@@ -990,7 +685,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--out",
         default=None,
-        help="Path where the generated PDF will be saved (default: <name>.pdf, <name>_solution.pdf in solution mode, or <name>_submission.pdf in submission mode).",
+        help=(
+            "Path where the generated PDF will be saved (default: <name>.pdf, "
+            "<name>_solution.pdf in solution mode, or <name>_submission.pdf in "
+            "submission mode)."
+        ),
     )
     parser.add_argument(
         "orientation",
@@ -1004,11 +703,6 @@ if __name__ == "__main__":
         "--solution",
         action="store_true",
         help="Generate the PDF in solution mode (grid filled out).",
-    )
-    parser.add_argument(
-        "--paper",
-        action="store_true",
-        help="Print in paper mode.",
     )
     parser.add_argument(
         "--submission",
@@ -1038,9 +732,11 @@ if __name__ == "__main__":
     out_file = args.out
     if out_file is None:
         stem = os.path.splitext(os.path.basename(args.ipuz_file))[0]
-        suffix = (
-            "_submission" if args.submission else "_solution" if args.solution else ""
-        )
+        suffix = ""
+        if args.submission:
+            suffix = "_submission"
+        elif args.solution:
+            suffix = "_solution"
         out_file = f"{stem}{suffix}.pdf"
 
     create_crossword_pdf(
@@ -1048,7 +744,6 @@ if __name__ == "__main__":
         out_file,
         args.orientation,
         args.solution,
-        args.paper,
         args.submission,
         args.details,
     )

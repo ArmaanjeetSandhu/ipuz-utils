@@ -16,9 +16,9 @@ from shared import (
 def extract_fills(puzzle, solution, block=BLOCK, empty=EMPTY):
     """Extracts the list of fills from an ipuz puzzle.
 
-    Walks each Across and Down entry, determined by standard crossword
-    numbering rules on the ``puzzle`` grid, to reconstruct the actual
-    letters that make up every fill in the puzzle.
+    Walks each Across and Down entry, determined by standard crossword numbering rules
+    on the ``puzzle`` grid, to reconstruct the actual letters that make up every fill in
+    the puzzle.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
@@ -27,9 +27,8 @@ def extract_fills(puzzle, solution, block=BLOCK, empty=EMPTY):
         empty: The file's ``"empty"`` marker.
 
     Returns:
-        A single alphabetically sorted list of uppercase fill strings,
-        combining both Across and Down entries with no distinction
-        between the two.
+        A single alphabetically sorted list of uppercase fill strings, combining both
+        Across and Down entries with no distinction between the two.
     """
     return sorted(
         "".join(letter_at(solution, r, c, block, empty) for r, c in entry["cells"])

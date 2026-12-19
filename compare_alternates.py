@@ -173,7 +173,7 @@ def compare_entries(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Compare two ipuz crosswords that are alternate fills of each other, "
+        description="Compare two crosswords that are alternate fills of each other, "
         "reporting how much of the fill they share by square and by entry."
     )
     parser.add_argument("ipuz_file_a", help="Path to the first .ipuz file to read.")

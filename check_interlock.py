@@ -67,7 +67,8 @@ def check_all_over_interlock(puzzle, block=BLOCK):
 
 if __name__ == "__main__":
     parser = single_file_parser(
-        "Check whether all white squares in an ipuz crossword grid form one connected region."
+        "Check whether all white squares in an ipuz crossword grid form one connected "
+        "region."
     )
     args = parser.parse_args()
 
@@ -79,7 +80,7 @@ if __name__ == "__main__":
     if component_count == 1:
         print("✓ The puzzle has perfect all-over interlock!")
         print(
-            f"All {total_white} white squares are connected in a single continuous grid."
+            f"All {total_white} white squares are connected in a single continuous grid"
         )
     else:
         print("✗ Interlock broken!")
