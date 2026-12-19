@@ -21,6 +21,7 @@ from shared import (
     STYLES,
     UNNUMBERED_CLUES,
     ZONES,
+    cell_background_color,
     cell_label,
     cell_value,
     clue_heading,
@@ -88,7 +89,24 @@ def number_font_size(cell_size):
     return max(5, int(cell_size / 4.5))
 
 
-def draw_circle(c, x, y, cell_size, label=None):
+def foreground_on(rgb):
+    """Works out the colour to draw a cell's number and markings in.
+
+    A dark shading would swallow the usual black ink, so white is used there instead;
+    on a light shading, and on an unshaded white square, the ink stays black.
+
+    Args:
+        rgb (tuple): The ``(r, g, b)`` background colour of the cell, each component
+            between 0 and 1.
+
+    Returns:
+        tuple: ``(1, 1, 1)`` if the background is dark, else ``(0, 0, 0)``.
+    """
+    luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    return (1, 1, 1) if luminance < 0.5 else (0, 0, 0)
+
+
+def draw_circle(c, x, y, cell_size, label=None, color=(0, 0, 0)):
     """Draw the circle of a circled square.
 
     The circle is the largest that fits inside the cell's border. Where the cell's
@@ -107,6 +125,8 @@ def draw_circle(c, x, y, cell_size, label=None):
         y (float): Y coordinate of the cell's lower left corner.
         cell_size (float): Side of the cell in points.
         label (str, optional): The clue number printed in the cell, if any.
+        color (tuple, optional): The ``(r, g, b)`` colour of the circle. Defaults to
+            black; a shaded square dark enough to need white ink passes white here.
 
     Returns:
         None
@@ -133,7 +153,7 @@ def draw_circle(c, x, y, cell_size, label=None):
             arc = (-math.degrees(end), math.degrees(end - start))
 
     c.saveState()
-    c.setStrokeColorRGB(0, 0, 0)
+    c.setStrokeColorRGB(*color)
     c.setLineWidth(width)
     c.setLineCap(1)
     if arc:
@@ -316,8 +336,12 @@ def create_crossword_pdf(
 
     Blocks are recognised by the file's own block marker, and cells that ipuz marks as
     omitted are left undrawn. Circled squares are drawn with a circle inscribed in the
-    square, which omits the arc behind the square's clue number. Parts of the puzzle
-    that the PDF cannot show, such as other cell styles, are reported in a warning, and
+    square, which omits the arc behind the square's clue number. Shaded squares are
+    filled with their ``"color"`` style: a hex value is used as given, while a numbered
+    colour is read from a fixed palette (see :func:`cell_background_color`). On a
+    shading dark enough to swallow black ink, the square's number, circle, and solution
+    letter are drawn in white instead. Parts of the puzzle that the PDF cannot show,
+    such as other cell styles and colours it cannot read, are reported in a warning, and
     a puzzle that relies on bars between cells is refused.
 
     Args:
@@ -466,13 +490,17 @@ def create_crossword_pdf(
                 c.setFillColorRGB(0, 0, 0)
                 c.rect(x, y, cell_size, cell_size, fill=1)
             else:
-                c.setFillColorRGB(1, 1, 1)
+                shading = cell_background_color(cell_val, styles)
+                background = shading or (1, 1, 1)
+                ink = foreground_on(background)
+
+                c.setFillColorRGB(*background)
                 c.rect(x, y, cell_size, cell_size, fill=1)
-                c.setFillColorRGB(0, 0, 0)
+                c.setFillColorRGB(*ink)
 
                 label = cell_label(cell_val, empty, block)
                 if is_circled(cell_val, styles):
-                    draw_circle(c, x, y, cell_size, label)
+                    draw_circle(c, x, y, cell_size, label, ink)
 
                 if show_solution and r < len(solution) and col < len(solution[r]):
                     sol_char = cell_value(solution[r][col], block, empty)
@@ -486,13 +514,14 @@ def create_crossword_pdf(
                         lx = x + (cell_size - letter_width) / 2
                         ly = y + (cell_size - letter_font_size) / 2
 
-                        c.setFillColorRGB(*letter_color)
+                        c.setFillColorRGB(*(ink if ink == (1, 1, 1) else letter_color))
                         c.drawString(lx, ly, sol_char)
-                        c.setFillColorRGB(0, 0, 0)
+                        c.setFillColorRGB(*ink)
 
                 if label:
                     font_size = number_font_size(cell_size)
                     c.setFont(NUMBER_FONT, font_size)
+                    c.setFillColorRGB(*ink)
                     c.drawString(x + NUMBER_INSET, y + cell_size - font_size, label)
 
     clue_groups = []

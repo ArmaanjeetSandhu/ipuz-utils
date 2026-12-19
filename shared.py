@@ -1,6 +1,7 @@
 """Shared utilities for reading and analysing ipuz crossword files."""
 
 import argparse
+import colorsys
 import html
 import json
 import re
@@ -29,6 +30,7 @@ BARS = "bars"
 ORIENTED_STYLES = "oriented_styles"
 STYLES = "styles"
 CIRCLES = "circles"
+SHADED_SQUARES = "shaded_squares"
 GIVENS = "givens"
 ZONES = "zones"
 MULTI_VALUES = "multi_values"
@@ -48,6 +50,7 @@ _FEATURE_DESCRIPTIONS = {
     ORIENTED_STYLES: "cell styles that depend on the grid's orientation",
     STYLES: "cell styles",
     CIRCLES: "circled squares",
+    SHADED_SQUARES: "shaded squares",
     GIVENS: "prefilled cell values",
     ZONES: "zones",
     MULTI_VALUES: "solution cells holding several or direction-specific values",
@@ -438,6 +441,55 @@ def is_circled(cell, styles=None):
     return is_circle(cell_style(cell, styles).get("shapebg"))
 
 
+def _color_rgb(value):
+    """Reads an ipuz ``"color"`` style value as an RGB colour.
+
+    The value is either a six-digit hex string (``"D3D3D3"``, optionally with a leading
+    ``"#"``), which is used as given, or a number naming a colour from an
+    implementation-defined palette. Number 0 is read as black, as the ipuz specification
+    recommends; every other number is given a light colour of its own, so that squares
+    sharing a number share a colour and squares with different numbers differ.
+
+    Args:
+        value: The value of a style's ``"color"`` property.
+
+    Returns:
+        An ``(r, g, b)`` tuple of floats between 0 and 1, or None if the value is
+        neither a six-digit hex string nor a non-negative number.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        if value < 0:
+            return None
+        if value == 0:
+            return (0.0, 0.0, 0.0)
+        return colorsys.hsv_to_rgb((value * 0.618033988749895) % 1.0, 0.35, 0.9)
+    if isinstance(value, str):
+        text = value.strip().removeprefix("#")
+        if len(text) == 6:
+            try:
+                return tuple(int(text[i : i + 2], 16) / 255 for i in (0, 2, 4))
+            except ValueError:
+                return None
+    return None
+
+
+def cell_background_color(cell, styles=None):
+    """Reads the background colour a puzzle grid cell is shaded with.
+
+    Args:
+        cell: A single cell drawn from an ipuz puzzle grid.
+        styles: The file's named styles, as returned by :func:`named_styles`.
+
+    Returns:
+        The cell's ``"color"`` style as an ``(r, g, b)`` tuple of floats between 0 and
+        1, as read by :func:`_color_rgb`; None if the cell has no colour, or one that
+        cannot be read.
+    """
+    return _color_rgb(cell_style(cell, styles).get("color"))
+
+
 def grid_dimensions(grid):
     """Returns the ``(rows, cols)`` dimensions of a 2-D grid.
 
@@ -802,8 +854,9 @@ def describe_feature(feature, details=()):
 def detect_features(data):
     """Finds the optional ipuz crossword features a puzzle makes use of.
 
-    Circled squares are recognised in the puzzle grid, where ipuz defines cell styles. A
-    circle style in the solution grid is reported as an ordinary cell style.
+    Circled and shaded squares are recognised in the puzzle grid, where ipuz defines
+    cell styles. A circle or background colour style in the solution grid is reported as
+    an ordinary cell style.
 
     Args:
         data: The parsed ipuz data, already checked by ``load_ipuz``.
@@ -823,7 +876,7 @@ def detect_features(data):
     block, empty = markers(data)
     styles = named_styles(data)
 
-    def note_style(style, circles=False):
+    def note_style(style, circles=False, shaded=False):
         if isinstance(style, str):
             style = styles.get(style)
         if not isinstance(style, dict):
@@ -833,6 +886,8 @@ def detect_features(data):
                 continue
             if circles and key == "shapebg" and is_circle(value):
                 add(CIRCLES)
+            elif shaded and key == "color" and _color_rgb(value) is not None:
+                add(SHADED_SQUARES)
             elif key in _BAR_STYLE_KEYS:
                 add(BARS, key)
             elif key in _ORIENTED_STYLE_KEYS:
@@ -854,7 +909,7 @@ def detect_features(data):
     for row in puzzle:
         for cell in row:
             if isinstance(cell, dict):
-                note_style(cell.get("style"), circles=True)
+                note_style(cell.get("style"), circles=True, shaded=True)
                 if cell.get("value") not in (None, ""):
                     add(GIVENS)
 
