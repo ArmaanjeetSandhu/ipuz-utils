@@ -2,10 +2,11 @@ import argparse
 import math
 import os
 import sys
-import textwrap
 
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from shared import (
@@ -56,8 +57,30 @@ NOT_DRAWN = "not drawn"
 
 GRID_LINE_WIDTH = 1
 
+PAGE_MARGIN = 36
+SIDE_MARGIN = 36
+BOTTOM_MARGIN = 36
+COPYRIGHT_PT = 8
+COLUMN_PADDING = 10
+GRID_PADDING = 20
+MAX_CLUE_PT = 14
+CLUE_SPACING = 0.3
+
 NUMBER_FONT = "Helvetica-Bold"
 NUMBER_INSET = 1.5
+
+GRID_LETTER_FONT = "PlaypenSans-Regular"
+GRID_LETTER_FONT_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "assets",
+    "PlaypenSans-Regular.ttf",
+)
+pdfmetrics.registerFont(TTFont(GRID_LETTER_FONT, GRID_LETTER_FONT_PATH))
+
+LETTER_LEFT_PADDING = 1
+LETTER_RIGHT_PADDING = 0
+LETTER_BOTTOM_PADDING = 0
+LETTER_TOP_PADDING = 1.5
 
 CIRCLE_WIDTH = 0.035
 CIRCLE_MIN_WIDTH = 0.5
@@ -84,9 +107,81 @@ def number_font_size(cell_size):
         cell_size (float): Side of a grid cell in points.
 
     Returns:
-        int: The font size in points.
+        float: The font size in points, scaled with the cell but never smaller
+            than 5.5 points.
     """
-    return max(5, int(cell_size / 4.5))
+    return max(5.5, cell_size / 3.5)
+
+
+def js_divide(numerator, denominator):
+    """Divide the way JavaScript does, for parity with the web exporter.
+
+    Args:
+        numerator (float): The value to divide.
+        denominator (float): The value to divide by.
+
+    Returns:
+        float: ``numerator / denominator``, or infinity (or NaN) where JavaScript
+            would give one instead of raising on a zero denominator.
+    """
+    if denominator == 0:
+        if numerator == 0:
+            return math.nan
+        return math.inf if numerator > 0 else -math.inf
+    return numerator / denominator
+
+
+def choose_columns(rows, cols, clue_length):
+    """Choose how many clue columns to use, and how many run the full page.
+
+    Follows the web exporter: tall puzzles get many columns, wide puzzles fewer,
+    and puzzles with short clues just enough columns to hold them. The columns
+    that do not run the full page sit beside the grid instead.
+
+    Args:
+        rows (int): Height of the puzzle grid.
+        cols (int): Width of the puzzle grid.
+        clue_length (int): Total number of characters across all clues.
+
+    Returns:
+        tuple[int, int]: The number of clue columns and the number of them that
+            run the full height of the page.
+    """
+    if rows > 2 * cols:
+        return 5, 3
+    if clue_length <= 1000:
+        return max(math.ceil(clue_length / 400), 2), 0
+    if rows >= 17:
+        return 6, 2
+    if cols > 17:
+        return 4, 1
+    if clue_length >= 1600:
+        return 5, 2
+    return 3, 1
+
+
+def wrap_clue(text, width, font, size, has_header=False):
+    """Wrap a clue to a column width, keeping a heading on its own line.
+
+    Args:
+        text (str): The clue text, whose first line is the heading when
+            `has_header` is set.
+        width (float): Width available to the clue in points.
+        font (str): Name of the font the clue is set in.
+        size (float): Font size in points.
+        has_header (bool, optional): Whether the first line is a heading that is
+            never wrapped. Defaults to False.
+
+    Returns:
+        list[str]: The wrapped lines of the clue.
+    """
+    lines = text.split("\n")
+    header = None
+    if has_header:
+        header = lines[0]
+        text = "\n".join(lines[1:])
+    wrapped = simpleSplit(text, font, size, width)
+    return [header, *wrapped] if has_header else wrapped
 
 
 def foreground_on(rgb):
@@ -348,9 +443,9 @@ def create_crossword_pdf(
         ipuz_file (str): Path to the input .ipuz JSON file.
         pdf_file (str): Path where the generated PDF will be saved.
         orientation (str, optional): Layout orientation for the grid. Use "left" to
-            place the grid on the left side of the page with clues to its right, or
-            "right" (the default) to place the grid on the right side of the page with
-            clues to its left.
+            place the grid in the bottom-left corner with clues above and to its right,
+            or "right" (the default) to place the grid in the top-right corner with
+            clues below and to its left, matching the web PDF exporter's default.
         show_solution (bool, optional): Whether to fill the grid with the solution.
         submission (bool, optional): Whether to lay the PDF out for submitting the
             puzzle. The first page carries only the author's name, in its top-left
@@ -408,8 +503,8 @@ def create_crossword_pdf(
     if directory:
         os.makedirs(directory, exist_ok=True)
 
-    letter_font = "Helvetica-Bold"
-    letter_color = (0.3, 0.3, 0.3)
+    letter_font = GRID_LETTER_FONT
+    letter_color = (0, 0, 0)
 
     c = canvas.Canvas(pdf_file, pagesize=letter)
     page_width, page_height = letter
@@ -427,8 +522,23 @@ def create_crossword_pdf(
     block, empty = markers(data)
     styles = named_styles(data)
 
-    right_area_x = 0
+    clue_groups = []
+    for key, clues in (data.get("clues") or {}).items():
+        direction, heading = split_direction(key)
+        clue_groups.append((direction, plain_text(heading), clues))
+
+    lead = {"Across": 0, "Down": 1}
+    clue_groups.sort(key=lambda group: lead.get(group[0], 2))
+
     content_start_y = 0
+
+    # Layout values that the non-submission branch below fills in.
+    grid_placement = "top"
+    num_columns = 0
+    num_full_columns = 0
+    column_width = 0
+    header_height = 0
+    grid_ypos = 0
 
     if submission:
         cell_size = min(SUBMISSION_GRID_WIDTH / cols, SUBMISSION_GRID_MAX_HEIGHT / rows)
@@ -448,7 +558,7 @@ def create_crossword_pdf(
 
         c.setFont("Times-Bold", 16)
         c.drawString(30, current_y, title)
-        current_y -= 16
+        current_y -= 14
 
         c.setFont("Times-Roman", 10)
         c.drawString(30, current_y, author)
@@ -464,16 +574,52 @@ def create_crossword_pdf(
         c.line(30, current_y, page_width - 30, current_y)
 
         content_start_y = current_y - 20
+        header_height = (page_height - content_start_y) - PAGE_MARGIN
 
-        grid_width_points = 270
+        clue_length = sum(
+            len(plain_text(clue_text(clue)))
+            for _, _, clues in clue_groups
+            for clue in clues
+        )
+        num_columns, num_full_columns = choose_columns(rows, cols, clue_length)
+
+        column_width = (
+            page_width - 2 * SIDE_MARGIN - (num_columns - 1) * COLUMN_PADDING
+        ) / num_columns
+
+        grid_width_points = (
+            page_width
+            - 2 * SIDE_MARGIN
+            - num_full_columns * (column_width + COLUMN_PADDING)
+        )
+        if num_columns == 2:
+            grid_width_points = page_width - 2 * SIDE_MARGIN
+
+        if num_full_columns == 0:
+            grid_height_points = page_height * 4 / 9
+            grid_width_points = (grid_height_points / rows) * cols
+            if grid_width_points > page_width - 2 * PAGE_MARGIN:
+                grid_width_points = page_width - 2 * PAGE_MARGIN
+                grid_height_points = (grid_width_points / cols) * rows
+
+        grid_height_points = (grid_width_points / cols) * rows
+
+        grid_xpos = page_width - SIDE_MARGIN - grid_width_points
+        grid_placement = "top"
+        if orientation == "left":
+            grid_placement = "left"
+            grid_xpos = SIDE_MARGIN
+        if num_columns == 2:
+            grid_xpos = (page_width - grid_width_points) / 2
+
+        grid_ypos = page_height - BOTTOM_MARGIN - grid_height_points - COPYRIGHT_PT
+
         cell_size = grid_width_points / cols
-        grid_height_points = cell_size * rows
-
-        right_area_x = page_width - 30 - grid_width_points
-
-        start_x_grid = 30 if orientation == "left" else right_area_x
-
-        start_y_grid = content_start_y - grid_height_points
+        start_x_grid = grid_xpos
+        grid_top = (
+            PAGE_MARGIN + header_height + 3 if grid_placement == "top" else grid_ypos
+        )
+        start_y_grid = page_height - (grid_top + grid_height_points)
 
     c.setLineWidth(GRID_LINE_WIDTH)
     for r in range(rows):
@@ -511,8 +657,22 @@ def create_crossword_pdf(
                         letter_width = c.stringWidth(
                             sol_char, letter_font, letter_font_size
                         )
-                        lx = x + (cell_size - letter_width) / 2
-                        ly = y + (cell_size - letter_font_size) / 2
+                        available_width = (
+                            cell_size - LETTER_LEFT_PADDING - LETTER_RIGHT_PADDING
+                        )
+                        available_height = (
+                            cell_size - LETTER_BOTTOM_PADDING - LETTER_TOP_PADDING
+                        )
+                        lx = (
+                            x
+                            + LETTER_LEFT_PADDING
+                            + (available_width - letter_width) / 2
+                        )
+                        ly = (
+                            y
+                            + LETTER_BOTTOM_PADDING
+                            + (available_height - letter_font_size) / 2
+                        )
 
                         c.setFillColorRGB(*(ink if ink == (1, 1, 1) else letter_color))
                         c.drawString(lx, ly, sol_char)
@@ -523,14 +683,6 @@ def create_crossword_pdf(
                     c.setFont(NUMBER_FONT, font_size)
                     c.setFillColorRGB(*ink)
                     c.drawString(x + NUMBER_INSET, y + cell_size - font_size, label)
-
-    clue_groups = []
-    for key, clues in (data.get("clues") or {}).items():
-        direction, heading = split_direction(key)
-        clue_groups.append((direction, plain_text(heading), clues))
-
-    lead = {"Across": 0, "Down": 1}
-    clue_groups.sort(key=lambda group: lead.get(group[0], 2))
 
     if submission:
         draw_submission_pages(
@@ -546,12 +698,12 @@ def create_crossword_pdf(
         return
 
     def draw_all_clues(groups):
-        """Lay out and draw the puzzle's clue lists on the canvas.
+        """Lay out and draw the puzzle's clue lists around the grid.
 
-        Arranges clues into a fixed set of columns whose positions depend on the chosen
-        grid orientation, drawing a section header for each clue list followed by its
-        clues. Delegates to nested helpers to handle column/page wrapping and text
-        drawing.
+        Follows the web exporter: clues run down columns whose number is chosen from
+        the puzzle's dimensions and clue length; columns that do not run the full page
+        sit beside the grid instead; and the clue font is grown or shrunk until the
+        clues just fill their columns, with the leftover space shared out between them.
 
         Args:
             groups (list[tuple]): ``(direction, heading, clues)`` for each clue list, in
@@ -561,144 +713,251 @@ def create_crossword_pdf(
         Returns:
             None
         """
-        if orientation == "left":
-            columns = [
-                {"x": 30, "y": start_y_grid - 20},
-                {"x": 165, "y": start_y_grid - 20},
-                {"x": right_area_x, "y": content_start_y},
-                {"x": right_area_x + 135, "y": content_start_y},
-            ]
-        else:
-            columns = [
-                {"x": 30, "y": content_start_y},
-                {"x": 165, "y": content_start_y},
-                {"x": right_area_x, "y": start_y_grid - 20},
-                {"x": right_area_x + 135, "y": start_y_grid - 20},
-            ]
+        font, bold = "Times-Roman", "Times-Bold"
 
-        col_idx = 0
-        current_x = columns[col_idx]["x"]
-        current_y_clue = columns[col_idx]["y"]
-
-        line_height = 10
-        clue_spacing = 2
-        max_width_chars = 28
-
-        def check_page_wrap(needed_space=0):
-            """Advance to the next clue column or a new page if space is short.
-
-            Checks whether the remaining vertical space in the current column can fit
-            `needed_space` points of content. If not, advances to the next predefined
-            column; if no columns remain, starts a new PDF page with a fresh set of four
-            columns.
-
-            Args:
-                needed_space (int, optional): Vertical space in points required for the
-                    upcoming content. Defaults to 0.
-
-            Returns:
-                None
-            """
-            nonlocal current_x, current_y_clue, col_idx, columns
-            if (current_y_clue - needed_space) < 50:
-                col_idx += 1
-                if col_idx < len(columns):
-                    current_x = columns[col_idx]["x"]
-                    current_y_clue = columns[col_idx]["y"]
-                else:
-                    c.showPage()
-                    columns = [
-                        {"x": 30, "y": page_height - 50},
-                        {"x": 165, "y": page_height - 50},
-                        {"x": 300, "y": page_height - 50},
-                        {"x": 435, "y": page_height - 50},
-                    ]
-                    col_idx = 0
-                    current_x = columns[col_idx]["x"]
-                    current_y_clue = columns[col_idx]["y"]
-
-        def draw_header(text):
-            """Draw a bold section header with an underline below it.
-
-            Args:
-                text (str): Header text to draw (e.g. "Across" or "Down").
-
-            Returns:
-                None
-            """
-            nonlocal current_y_clue
-            check_page_wrap(line_height * 3)
-            c.setFont("Times-Bold", 12)
-            c.drawString(current_x, current_y_clue, text)
-
-            text_width = c.stringWidth(text, "Times-Bold", 12)
-            c.setLineWidth(0.5)
-            c.line(
-                current_x,
-                current_y_clue - 1.5,
-                current_x + text_width,
-                current_y_clue - 1.5,
-            )
-
-            current_y_clue -= line_height + clue_spacing + 2.5
-
-        def draw_clue_list(clues):
-            """Draw a numbered, word-wrapped list of clues.
-
-            Each clue is prefixed with its number (or its label, if the file gives one)
-            in bold, word-wrapped to fit the column width, and drawn line by line,
-            wrapping to a new column or page as needed. A clue with neither is drawn
-            without a prefix.
-
-            Args:
-                clues (list): Clue entries in any ipuz clue format.
-
-            Returns:
-                None
-            """
-            nonlocal current_y_clue
-            for clue in clues:
+        clue_arrays = []
+        num_arrays = []
+        for index, (_, heading, clues) in enumerate(groups):
+            these_clues = []
+            these_nums = []
+            for i, clue in enumerate(clues):
                 num = clue_heading(clue)
                 text = plain_text(clue_text(clue))
+                these_clues.append(f"{heading}\n{text}" if i == 0 else text)
+                these_nums.append(num)
+            if index < len(groups) - 1:
+                these_clues.append("")
+                these_nums.append("")
+            clue_arrays.append(these_clues)
+            num_arrays.append(these_nums)
 
-                num_prefix = f"{num}. " if num else ""
-                wrapped_text = textwrap.wrap(
-                    f"{num_prefix}{text}", width=max_width_chars
+        if not any(any(clues) for clues in clue_arrays):
+            return
+
+        def column_max_y(my_column):
+            """Lowest y a clue may reach in a column, in top-down coordinates."""
+            if grid_placement == "left":
+                if my_column < num_columns - num_full_columns:
+                    return grid_ypos - GRID_PADDING
+                return page_height - BOTTOM_MARGIN - COPYRIGHT_PT
+            if my_column < num_full_columns:
+                return page_height - BOTTOM_MARGIN - COPYRIGHT_PT
+            return grid_ypos - GRID_PADDING
+
+        max_clue_num_length = max(
+            (len(num) for nums in num_arrays for num in nums if num), default=1
+        )
+
+        clue_pt = MAX_CLUE_PT
+        line_padding = 0
+        clue_padding = clue_pt * CLUE_SPACING
+        column_clue_padding = {}
+        manual_spacing = num_full_columns == 0
+        spacing_strictness = 1.2
+        emergency_button = 0
+        skip_column = False
+        max_line_ypos = page_height - BOTTOM_MARGIN - COPYRIGHT_PT
+
+        for _ in range(1000):
+            if manual_spacing:
+                break
+
+            num_margin = c.stringWidth("9" * max_clue_num_length, font, clue_pt)
+            line_margin = 1.5 * c.stringWidth(" ", font, clue_pt)
+            line_ypos = PAGE_MARGIN + header_height + clue_pt
+            my_column = 0
+            clues_in_column = 0
+            lines_in_column = 0
+            heading_pt = 0
+            skip_column = False
+
+            for clues in clue_arrays:
+                for i, clue in enumerate(clues):
+                    max_line_ypos = column_max_y(my_column)
+                    lines = wrap_clue(
+                        clue,
+                        column_width - (num_margin + line_margin),
+                        font,
+                        clue_pt,
+                        i == 0,
+                    )
+
+                    if (
+                        line_ypos + (len(lines) - 1) * (clue_pt + line_padding)
+                    ) > max_line_ypos:
+                        column_clue_padding[my_column] = js_divide(
+                            (max_line_ypos - (PAGE_MARGIN + header_height + heading_pt))
+                            - lines_in_column * (clue_pt + line_padding),
+                            clues_in_column - 1,
+                        )
+                        my_column += 1
+                        line_ypos = PAGE_MARGIN + header_height + clue_pt
+                        clues_in_column = 0
+                        lines_in_column = 0
+                        heading_pt = 0
+                    elif (not lines or not lines[0]) and (
+                        line_ypos + 4 * (clue_pt + line_padding) > max_line_ypos
+                    ):
+                        skip_column = True
+                        column_clue_padding[my_column] = js_divide(
+                            (max_line_ypos - (PAGE_MARGIN + header_height + heading_pt))
+                            - lines_in_column * (clue_pt + line_padding),
+                            clues_in_column - 1,
+                        )
+                        my_column += 1
+                        line_ypos = PAGE_MARGIN + header_height + clue_pt
+                        clues_in_column = 0
+                        lines_in_column = 0
+                        heading_pt = 0
+
+                    for j, line in enumerate(lines):
+                        lines_in_column += 1
+
+                        if (
+                            line_ypos == PAGE_MARGIN + header_height + clue_pt
+                            and not line
+                        ):
+                            line_ypos -= clue_pt + clue_padding + line_padding
+                            lines_in_column -= 1
+                            clues_in_column -= 1
+
+                        if i == 0 and j == 0:
+                            heading_pt += 2
+                            line_ypos += clue_pt + line_padding + clue_padding + 2
+                            clues_in_column += 1
+                        else:
+                            line_ypos += clue_pt + line_padding
+
+                    clues_in_column += 1
+                    line_ypos += clue_padding
+
+            column_clue_padding[my_column] = js_divide(
+                (max_line_ypos - (PAGE_MARGIN + header_height))
+                - lines_in_column * (clue_pt + line_padding),
+                clues_in_column - 1,
+            )
+
+            if my_column > num_columns - 1:
+                clue_pt -= clue_pt / (10 if my_column > num_columns else 50)
+                clue_padding = clue_pt * CLUE_SPACING
+            elif my_column < num_columns - 1:
+                clue_pt += clue_pt / 10
+                clue_padding = clue_pt * CLUE_SPACING
+            elif (
+                column_clue_padding[my_column]
+                > spacing_strictness * column_clue_padding.get(my_column - 1, math.nan)
+            ) and clue_padding < 2 * clue_pt:
+                clue_padding += clue_pt / 20
+                emergency_button += 1
+                if emergency_button > 20:
+                    clue_pt = MAX_CLUE_PT
+                    clue_padding = clue_pt * CLUE_SPACING
+                    spacing_strictness += 0.1
+                    emergency_button = 0
+            else:
+                break
+
+        c.setFont(font, clue_pt)
+        num_margin = c.stringWidth("9" * max_clue_num_length, font, clue_pt)
+        num_xpos = SIDE_MARGIN + num_margin
+        line_margin = 1.5 * c.stringWidth(" ", font, clue_pt)
+        line_xpos = num_xpos + line_margin
+        line_ypos = PAGE_MARGIN + header_height + clue_pt
+        my_column = 0
+        clue_padding = column_clue_padding.get(0, clue_pt * CLUE_SPACING)
+
+        if manual_spacing:
+            clue_padding = clue_pt * CLUE_SPACING
+            clue_pt = MAX_CLUE_PT
+
+        def grid_offset():
+            """Space taken by the grid above a column, in top-down coordinates."""
+            if my_column >= num_full_columns and grid_placement == "top":
+                return grid_height_points + GRID_PADDING
+            return 0
+
+        for k, (clues, nums) in enumerate(zip(clue_arrays, num_arrays, strict=False)):
+            for i, (clue, num) in enumerate(zip(clues, nums, strict=False)):
+                max_line_ypos = column_max_y(my_column)
+                lines = wrap_clue(
+                    clue,
+                    column_width - (num_margin + line_margin),
+                    font,
+                    clue_pt,
+                    i == 0,
                 )
 
-                for i, line in enumerate(wrapped_text):
-                    check_page_wrap(line_height)
+                if not manual_spacing and (
+                    (
+                        line_ypos + (len(lines) - 1) * (clue_pt + line_padding)
+                        > max_line_ypos + 0.001
+                    )
+                    or ((not lines or not lines[0]) and skip_column)
+                ):
+                    my_column += 1
+                    num_xpos = (
+                        SIDE_MARGIN
+                        + num_margin
+                        + my_column * (column_width + COLUMN_PADDING)
+                    )
+                    line_xpos = num_xpos + line_margin
+                    line_ypos = PAGE_MARGIN + header_height + clue_pt
+                    clue_padding = column_clue_padding.get(
+                        my_column, clue_pt * CLUE_SPACING
+                    )
+                    if clue_padding > 2.5 * clue_pt:
+                        clue_padding = 0.5 * clue_pt
 
-                    if i == 0 and num:
-                        c.setFont("Times-Bold", 9)
-                        c.drawString(current_x, current_y_clue, num_prefix)
+                for j, line in enumerate(lines):
+                    if line_ypos == PAGE_MARGIN + header_height + clue_pt and not line:
+                        line_ypos -= clue_pt + clue_padding + line_padding
 
-                        num_width = c.stringWidth(num_prefix, "Times-Bold", 9)
+                    if i == 0 and j == 0:
+                        if manual_spacing and k == 1:
+                            my_column += 1
+                            num_xpos = (
+                                SIDE_MARGIN
+                                + num_margin
+                                + my_column * (column_width + COLUMN_PADDING)
+                            )
+                            line_xpos = num_xpos + line_margin
+                            line_ypos = PAGE_MARGIN + header_height + clue_pt
 
-                        rest_of_line = line[len(num_prefix) :]
-                        c.setFont("Times-Roman", 9)
-                        c.drawString(
-                            current_x + num_width, current_y_clue, rest_of_line
+                        line_ypos += 2
+                        c.setFont(bold, clue_pt + 2)
+                        heading_y = page_height - (line_ypos + grid_offset())
+                        c.drawString(line_xpos, heading_y, line)
+                        c.setLineWidth(0.5)
+                        c.line(
+                            line_xpos,
+                            heading_y - 1.5,
+                            line_xpos + c.stringWidth(line, bold, clue_pt + 2),
+                            heading_y - 1.5,
+                        )
+                        line_ypos += clue_pt + line_padding + clue_padding
+                        c.setFont(bold, clue_pt)
+                        c.drawRightString(
+                            num_xpos,
+                            page_height - (line_ypos + grid_offset()),
+                            num,
                         )
                     else:
-                        c.setFont("Times-Roman", 9)
-                        c.drawString(current_x, current_y_clue, line)
+                        if j == 0:
+                            c.setFont(bold, clue_pt)
+                            c.drawRightString(
+                                num_xpos,
+                                page_height - (line_ypos + grid_offset()),
+                                num,
+                            )
+                        c.setFont(font, clue_pt)
+                        c.drawString(
+                            line_xpos,
+                            page_height - (line_ypos + grid_offset()),
+                            line,
+                        )
+                        line_ypos += clue_pt + line_padding
 
-                    current_y_clue -= line_height
-
-                current_y_clue -= clue_spacing
-
-        drawn_any = False
-        for direction, heading, clues in groups:
-            if not clues:
-                continue
-
-            if drawn_any or direction == "Down":
-                current_y_clue -= 6
-
-            draw_header(heading)
-            draw_clue_list(clues)
-            drawn_any = True
+                line_ypos += clue_padding
 
     draw_all_clues(clue_groups)
 
