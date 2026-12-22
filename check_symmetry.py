@@ -75,21 +75,20 @@ _GROUP_NAMES = {
 def has_symmetry(puzzle, transform, block=BLOCK):
     """Checks a puzzle grid against a single symmetry transformation.
 
-    Compares each cell with the cell it is mapped to by ``transform``,
-    looking for any pair where one cell is a block (or off-grid) and the
-    other is not. Returns as soon as such a pair is found.
+    Compares each cell with the cell it is mapped to by ``transform``, looking for any
+    pair where one cell is a block (or off-grid) and the other is not. Returns as soon
+    as such a pair is found.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        transform: A callable ``transform(r, c, rows, cols)`` returning
-            the zero-indexed ``(row, col)`` coordinate that the cell at
-            zero-indexed ``(r, c)`` is mapped to by the symmetry.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        transform: A callable ``transform(r, c, rows, cols)`` returning the zero-indexed
+            ``(row, col)`` coordinate that the cell at zero-indexed ``(r, c)`` is mapped
+            to by the symmetry.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        True if every cell matches its counterpart in block/white
-        status, meaning the grid has this symmetry; False otherwise.
+        True if every cell matches its counterpart in block/white status, meaning the
+        grid has this symmetry; False otherwise.
     """
     is_playable = make_is_playable(puzzle, block)
     rows, cols = grid_dimensions(puzzle)
@@ -107,23 +106,19 @@ def has_symmetry(puzzle, transform, block=BLOCK):
 def find_symmetries(puzzle, block=BLOCK):
     """Checks a puzzle grid against every symmetry a crossword can have.
 
-    Tests the four reflections (vertical, horizontal, diagonal and
-    anti-diagonal) and the two rotations (180° and 90°).
-    The diagonal reflections and the 90° rotation swap the width
-    and height of the grid, so they are only applicable when the grid is
-    square; for a non-square grid they are reported as such rather than
-    as failures.
+    Tests the four reflections (vertical, horizontal, diagonal and anti-diagonal) and
+    the two rotations (180° and 90°). The diagonal reflections and the 90° rotation swap
+    the width and height of the grid, so they are only applicable when the grid is
+    square; for a non-square grid they are reported as such rather than as failures.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A list of dictionaries in the order the symmetries are defined,
-        each with keys ``"key"``, ``"label"`` and ``"holds"`` (True,
-        False, or the string ``"square-only"`` if the symmetry cannot
-        apply to this grid's shape).
+        A list of dictionaries in the order the symmetries are defined, each with keys
+        ``"key"``, ``"label"`` and ``"holds"`` (True, False, or the string
+        ``"square-only"`` if the symmetry cannot apply to this grid's shape).
     """
     rows, cols = grid_dimensions(puzzle)
     is_square = rows == cols
@@ -151,8 +146,7 @@ def describe_symmetry_group(results):
     """Names the overall symmetry a grid possesses.
 
     Args:
-        results: The list of per-symmetry results returned by
-            ``find_symmetries``.
+        results: The list of per-symmetry results returned by ``find_symmetries``.
 
     Returns:
         A short human-readable description of the combined symmetry.

@@ -12,19 +12,18 @@ from shared import (
 def find_unchecked_squares(puzzle, block=BLOCK):
     """Finds "unchecked" squares in a crossword grid.
 
-    An unchecked square (an "unch") is a playable square that is not
-    part of both an Across word and a Down word, i.e., it lacks a
-    playable neighbor in one of the two directions.
+    An unchecked square (an "unch") is a playable square that is not part of both an
+    Across word and a Down word, i.e., it lacks a playable neighbor in one of the two
+    directions.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A list of 1-indexed ``(row, col)`` tuples identifying the
-        unchecked squares. An empty list means every playable square is
-        checked by both an Across and a Down word.
+        A list of 1-indexed ``(row, col)`` tuples identifying the unchecked squares. An
+        empty list means every playable square is checked by both an Across and a Down
+        word.
     """
     is_playable = make_is_playable(puzzle, block)
     rows, cols = grid_dimensions(puzzle)

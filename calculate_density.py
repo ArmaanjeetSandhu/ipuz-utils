@@ -6,22 +6,20 @@ from shared import BLOCK, is_block, is_omitted, load_ipuz, markers, single_file_
 def calculate_black_square_percentage(puzzle, block=BLOCK):
     """Calculates the percentage of black squares in an ipuz puzzle grid.
 
-    Iterates over every cell in the puzzle grid and computes what
-    fraction of cells are black squares. Cells that ipuz marks as
-    omitted (null) are not part of the grid and are left out of both
-    counts.
+    Iterates over every cell in the puzzle grid and computes what fraction of cells are
+    black squares. Cells that ipuz marks as omitted (null) are not part of the grid and
+    are left out of both counts.
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker, which represents a black
-            square. Defaults to the ipuz default of ``"#"``.
+        block: The file's ``"block"`` marker, which represents a black square. Defaults
+            to the ipuz default of ``"#"``.
 
     Returns:
-        A tuple ``(black_squares, total_squares, percentage)`` where
-        ``black_squares`` is the count of black squares, ``total_squares``
-        is the total number of cells in the grid, and ``percentage`` is
-        the black square density expressed as a float percentage
-        (0-100).
+        A tuple ``(black_squares, total_squares, percentage)`` where ``black_squares``
+        is the count of black squares, ``total_squares`` is the total number of cells in
+        the grid, and ``percentage`` is the black square density expressed as a float
+        percentage (0-100).
 
     Raises:
         SystemExit: If the puzzle grid is empty.

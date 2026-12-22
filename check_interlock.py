@@ -15,21 +15,19 @@ from shared import (
 def check_all_over_interlock(puzzle, block=BLOCK):
     """Checks whether all white squares in a grid form one connected region.
 
-    Performs a breadth-first search over the white (playable) squares,
-    treating orthogonally adjacent white squares as connected, to
-    determine whether the grid exhibits "all-over interlock" (i.e.,
-    every white square can be reached from every other white square).
+    Performs a breadth-first search over the white (playable) squares, treating
+    orthogonally adjacent white squares as connected, to determine whether the grid
+    exhibits "all-over interlock" (i.e., every white square can be reached from every
+    other white square).
 
     Args:
         puzzle: A 2-D list representing the crossword grid.
-        block: The file's ``"block"`` marker. Defaults to the ipuz
-            default of ``"#"``.
+        block: The file's ``"block"`` marker. Defaults to the ipuz default of ``"#"``.
 
     Returns:
-        A tuple ``(components, total_white)`` where ``components`` is the
-        number of disconnected regions of white squares found (1 means
-        perfect interlock) and ``total_white`` is the total number of
-        white squares in the grid.
+        A tuple ``(components, total_white)`` where ``components`` is the number of
+        disconnected regions of white squares found (1 means perfect interlock) and
+        ``total_white`` is the total number of white squares in the grid.
 
     Raises:
         SystemExit: If the grid has no playable white squares.

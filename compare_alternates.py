@@ -27,10 +27,9 @@ def compare_squares(
 ):
     """Counts how many white squares hold the same letter in two grids.
 
-    Compares two crosswords that are alternate fills of one another
-    (i.e., they share an identical layout of black and white squares)
-    by checking the solution letter in every white square, reporting how
-    much of the fill the two puzzles have in common.
+    Compares two crosswords that are alternate fills of one another (i.e., they share an
+    identical layout of black and white squares) by checking the solution letter in
+    every white square, reporting how much of the fill the two puzzles have in common.
 
     Args:
         puzzle_a: The crossword grid of the first puzzle.
@@ -41,16 +40,15 @@ def compare_squares(
         markers_b: The ``(block, empty)`` markers of the second puzzle.
 
     Returns:
-        A tuple ``(matching, total_white, percentage)`` where ``matching``
-        is the number of white squares holding the same letter in both grids,
-        ``total_white`` is the total number of white squares, and ``percentage``
-        is ``matching`` expressed as a float percentage (0-100) of ``total_white``.
+        A tuple ``(matching, total_white, percentage)`` where ``matching`` is the number
+        of white squares holding the same letter in both grids, ``total_white`` is the
+        total number of white squares, and ``percentage`` is ``matching`` expressed as a
+        float percentage (0-100) of ``total_white``.
 
     Raises:
-        SystemExit: If the two grids have different dimensions or
-            different black square placements (in which case they are
-            not alternate fills of each other), or if the shared grid
-            has no white squares.
+        SystemExit: If the two grids have different dimensions or different black square
+            placements (in which case they are not alternate fills of each other), or if
+            the shared grid has no white squares.
     """
     rows_a, cols_a = grid_dimensions(puzzle_a)
     rows_b, cols_b = grid_dimensions(puzzle_b)
@@ -114,8 +112,7 @@ def entry_word(solution, cells, block=BLOCK, empty=EMPTY):
 
     Args:
         solution: A 2-D list representing the solution grid.
-        cells: The ordered list of ``(row, col)`` coordinates the entry
-            occupies.
+        cells: The ordered list of ``(row, col)`` coordinates the entry occupies.
         block: The ``"block"`` marker of the solution's file.
         empty: The ``"empty"`` marker of the solution's file.
 
@@ -134,10 +131,9 @@ def compare_entries(
 ):
     """Compares the fill of two grids entry by entry.
 
-    Because the two puzzles share an identical layout, the entries of
-    either one describe both, so numbering and cell coordinates are
-    taken from ``puzzle``, the grid of the first puzzle, and the
-    letters are read from each solution in turn.
+    Because the two puzzles share an identical layout, the entries of either one
+    describe both, so numbering and cell coordinates are taken from ``puzzle``, the grid
+    of the first puzzle, and the letters are read from each solution in turn.
 
     Args:
         puzzle: The crossword grid of the first puzzle.
@@ -147,11 +143,10 @@ def compare_entries(
         markers_b: The ``(block, empty)`` markers of the second puzzle.
 
     Returns:
-        A tuple ``(changed, total, unchanged)`` where ``changed`` is the
-        number of entries spelling a different word in the two grids,
-        ``total`` is the number of entries, and ``unchanged`` is a list
-        of ``(direction, label, word)`` tuples for the entries whose
-        word is common to both grids, in grid order. ``label`` is the
+        A tuple ``(changed, total, unchanged)`` where ``changed`` is the number of
+        entries spelling a different word in the two grids, ``total`` is the number of
+        entries, and ``unchanged`` is a list of ``(direction, label, word)`` tuples for
+        the entries whose word is common to both grids, in grid order. ``label`` is the
         number or other label the first puzzle gives the entry.
     """
     entries = extract_entries(puzzle, *markers_a)

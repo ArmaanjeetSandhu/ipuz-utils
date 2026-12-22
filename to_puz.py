@@ -40,6 +40,7 @@ PUZZLE_TYPE_NORMAL = 0x0001
 SOLUTION_STATE_UNLOCKED = 0x0000
 
 BLACK_SQUARE = "."
+BLACK_SQUARE_ALT = ":"
 BLANK_SQUARE = "-"
 
 CIRCLED = 0x80
@@ -460,7 +461,10 @@ def build_grids(data, rows, cols, encoder, ipuz_file):
                     rebus_keys[answer] = key
                     rebus_solutions.append(answer)
                 rebus_grid.append(key + 1)
-                solution_chars.append(answer[0])
+                first = answer[0]
+                solution_chars.append(
+                    "?" if first in (BLACK_SQUARE, BLACK_SQUARE_ALT) else first
+                )
             else:
                 rebus_grid.append(0)
                 solution_chars.append(answer)
@@ -480,7 +484,10 @@ def build_grids(data, rows, cols, encoder, ipuz_file):
                 fill = saved
 
             if fill:
-                fill_chars.append(fill[0])
+                first = fill[0]
+                fill_chars.append(
+                    "?" if first in (BLACK_SQUARE, BLACK_SQUARE_ALT) else first
+                )
                 if len(fill) > 1 and rebus_grid[index]:
                     rebus_fill[index] = fill
             else:
@@ -568,12 +575,12 @@ def to_puz(ipuz_file, out_file):
     much as they are here, so clues are matched to entries by their ipuz numbers and
     renumbered accordingly; a numbered square that starts no entry of length two or more
     gets no clue. Circled squares go into a GEXT extension, shaded squares into the same
-    extension as plain shading, prefilled letters and any saved solve into the fill
-    grid, and a solution value of more than one character into rebus extensions. Bars
-    between cells, zones, entries in any direction other than Across and Down, and
-    solution cells holding several or direction-specific values cannot be represented in
-    PUZ, so a puzzle using them is refused; anything else PUZ has no place for is
-    reported in a warning and left out.
+    extension as a non-standard shading flag, prefilled letters and any saved solve into
+    the fill grid, and a solution value of more than one character into rebus
+    extensions. Bars between cells, zones, entries in any direction other than Across
+    and Down, and solution cells holding several or direction-specific values cannot be
+    represented in PUZ, so a puzzle using them is refused; anything else PUZ has no
+    place for is reported in a warning and left out.
 
     Args:
         ipuz_file: Path to the .ipuz file to convert.
@@ -597,7 +604,10 @@ def to_puz(ipuz_file, out_file):
             CLUE_FIELDS: NOT_CARRIED_OVER,
             FORMATTING: "converted to plain text",
             ORIENTED_STYLES: NOT_CARRIED_OVER,
-            SHADED_SQUARES: "converted to shaded squares; the exact colours are lost",
+            SHADED_SQUARES: (
+                "written as a non-standard shaded flag that most PUZ readers "
+                "ignore; the exact colours are lost"
+            ),
             SOLUTION_LABELS: "removed, since PUZ numbering is derived from the grid",
             STYLES: NOT_CARRIED_OVER,
         },

@@ -6,6 +6,7 @@ import sys
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfdoc import PDFDate, PDFDictionary, PDFInfo, PDFString
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
@@ -66,28 +67,49 @@ GRID_PADDING = 20
 MAX_CLUE_PT = 14
 CLUE_SPACING = 0.3
 
-NUMBER_FONT = "Helvetica-Bold"
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+def register_asset_font(name, filename):
+    """Register a TrueType font from the assets folder with reportlab.
+
+    Args:
+        name (str): The name to use for the font in reportlab calls.
+        filename (str): The font file's name inside the assets folder.
+
+    Returns:
+        None
+    """
+    pdfmetrics.registerFont(TTFont(name, os.path.join(ASSETS_DIR, filename)))
+
+
+BODY_FONT = "Saira-Regular"
+BODY_FONT_BOLD = "Saira-Bold"
+BODY_FONT_ITALIC = "Saira-Italic"
+register_asset_font(BODY_FONT, "Saira-Regular.ttf")
+register_asset_font(BODY_FONT_BOLD, "Saira-Bold.ttf")
+register_asset_font(BODY_FONT_ITALIC, "Saira-Italic.ttf")
+
+NUMBER_FONT = "Saira_Condensed-SemiBold"
+register_asset_font(NUMBER_FONT, "Saira_Condensed-SemiBold.ttf")
 NUMBER_INSET = 1.5
 
-GRID_LETTER_FONT = "PlaypenSans-Regular"
-GRID_LETTER_FONT_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "assets",
-    "PlaypenSans-Regular.ttf",
-)
-pdfmetrics.registerFont(TTFont(GRID_LETTER_FONT, GRID_LETTER_FONT_PATH))
+GRID_LETTER_FONT = "Saira-SemiBold"
+register_asset_font(GRID_LETTER_FONT, "Saira-SemiBold.ttf")
 
-LETTER_LEFT_PADDING = 1
+CLUE_NUMBER_FONT = GRID_LETTER_FONT
+
+LETTER_LEFT_PADDING = 0.5
 LETTER_RIGHT_PADDING = 0
 LETTER_BOTTOM_PADDING = 0
-LETTER_TOP_PADDING = 1.5
+LETTER_TOP_PADDING = 0
 
 CIRCLE_WIDTH = 0.035
 CIRCLE_MIN_WIDTH = 0.5
 CIRCLE_CLEARANCE = 0.035
 
 SUBMISSION_MARGIN = 30
-SUBMISSION_AUTHOR_FONT = ("Times-Bold", 12)
+SUBMISSION_AUTHOR_FONT = (BODY_FONT_BOLD, 12)
 SUBMISSION_AUTHOR_LEADING = 14.5
 SUBMISSION_GRID_WIDTH = 432
 SUBMISSION_GRID_MAX_HEIGHT = 540
@@ -98,6 +120,30 @@ SUBMISSION_LINE_HEIGHT = 12.5
 SUBMISSION_ENTRY_SPACING = 3
 SUBMISSION_COLUMN_GAP = 18
 SUBMISSION_MAX_ANSWER_SHARE = 0.4
+
+
+class PuzzleInfo(PDFInfo):
+    """Info dictionary for a puzzle PDF, holding only its title and author."""
+
+    _dateFormatter = None
+
+    def format(self, document):
+        """Serialize the Info dictionary.
+
+        Args:
+            document (PDFDocument): The document the dictionary belongs to.
+
+        Returns:
+            bytes: The serialized dictionary, with only the fields this class keeps.
+        """
+        entries = {}
+        if self.title:
+            entries["Title"] = PDFString(self.title)
+        if self.author:
+            entries["Author"] = PDFString(self.author)
+        date = PDFDate(ts=document._timeStamp, dateFormatter=self._dateFormatter)
+        entries["ModDate"] = entries["CreationDate"] = date
+        return PDFDictionary(entries).format(document)
 
 
 def number_font_size(cell_size):
@@ -332,7 +378,7 @@ def draw_submission_pages(c, groups, answers, left, right, page_height):
     Returns:
         None
     """
-    font, bold, size = "Times-Roman", "Times-Bold", SUBMISSION_FONT_SIZE
+    font, bold, size = BODY_FONT, BODY_FONT_BOLD, SUBMISSION_FONT_SIZE
     line_height = SUBMISSION_LINE_HEIGHT
     top = page_height - SUBMISSION_TOP
 
@@ -507,6 +553,7 @@ def create_crossword_pdf(
     letter_color = (0, 0, 0)
 
     c = canvas.Canvas(pdf_file, pagesize=letter)
+    c._doc.info = PuzzleInfo()
     page_width, page_height = letter
 
     title = "Crossword Puzzle"
@@ -514,6 +561,9 @@ def create_crossword_pdf(
         title = plain_text(data["title"])
     author = plain_text(data.get("author"))
     copyright_text = plain_text(data.get("copyright"))
+
+    c.setTitle(title)
+    c.setAuthor(author)
 
     cols = data["dimensions"]["width"]
     rows = data["dimensions"]["height"]
@@ -532,7 +582,6 @@ def create_crossword_pdf(
 
     content_start_y = 0
 
-    # Layout values that the non-submission branch below fills in.
     grid_placement = "top"
     num_columns = 0
     num_full_columns = 0
@@ -556,16 +605,16 @@ def create_crossword_pdf(
     else:
         current_y = page_height - 40
 
-        c.setFont("Times-Bold", 16)
+        c.setFont(BODY_FONT_BOLD, 16)
         c.drawString(30, current_y, title)
         current_y -= 14
 
-        c.setFont("Times-Roman", 10)
+        c.setFont(BODY_FONT, 10)
         c.drawString(30, current_y, author)
         current_y -= 12
 
         if copyright_text:
-            c.setFont("Times-Italic", 8)
+            c.setFont(BODY_FONT_ITALIC, 8)
             c.drawString(30, current_y, copyright_text)
             current_y -= 12
 
@@ -713,7 +762,7 @@ def create_crossword_pdf(
         Returns:
             None
         """
-        font, bold = "Times-Roman", "Times-Bold"
+        font, bold = BODY_FONT, BODY_FONT_BOLD
 
         clue_arrays = []
         num_arrays = []
@@ -935,7 +984,7 @@ def create_crossword_pdf(
                             heading_y - 1.5,
                         )
                         line_ypos += clue_pt + line_padding + clue_padding
-                        c.setFont(bold, clue_pt)
+                        c.setFont(CLUE_NUMBER_FONT, clue_pt)
                         c.drawRightString(
                             num_xpos,
                             page_height - (line_ypos + grid_offset()),
@@ -943,7 +992,7 @@ def create_crossword_pdf(
                         )
                     else:
                         if j == 0:
-                            c.setFont(bold, clue_pt)
+                            c.setFont(CLUE_NUMBER_FONT, clue_pt)
                             c.drawRightString(
                                 num_xpos,
                                 page_height - (line_ypos + grid_offset()),
