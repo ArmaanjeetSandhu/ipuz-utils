@@ -30,6 +30,7 @@ from shared import (
     make_is_playable,
     markers,
     named_styles,
+    normalise_number,
     plain_text,
     print_warning,
 )
@@ -217,25 +218,6 @@ def _extension(name, payload):
     )
 
 
-def _normalise_number(number):
-    """Reads a clue number as the string PUZ numbering would give it.
-
-    Args:
-        number: A clue number as written in an ipuz file, which may be an int or a
-            string such as ``"07"``.
-
-    Returns:
-        The number as a plain decimal string, or None if the value is not a number at
-        all.
-    """
-    if number is None or isinstance(number, bool):
-        return None
-    text = str(number).strip()
-    if text.isascii() and text.isdigit():
-        return str(int(text))
-    return text or None
-
-
 def _clue_text_value(clue):
     """Reads the text of a clue in any common ipuz format.
 
@@ -321,10 +303,10 @@ def build_clue_texts(data, entries):
             numbers = clue.get("numbers") if isinstance(clue, dict) else None
             if isinstance(numbers, list) and numbers:
                 for number in numbers:
-                    by_number[(direction, _normalise_number(number))] = (text, total)
+                    by_number[(direction, normalise_number(number))] = (text, total)
                 continue
 
-            number = _normalise_number(clue_number(clue))
+            number = normalise_number(clue_number(clue))
             if number is None:
                 unnumbered[direction].append((text, total))
             else:
@@ -339,7 +321,7 @@ def build_clue_texts(data, entries):
         found = by_cells.get(tuple(sorted(entry["cells"])))
         if found is None:
             found = by_number.get(
-                (entry["direction"], _normalise_number(entry["label"]))
+                (entry["direction"], normalise_number(entry["label"]))
             )
         if found is None:
             found = by_number.get((entry["direction"], str(entry["number"])))
@@ -494,14 +476,9 @@ def build_grids(data, rows, cols, encoder, ipuz_file):
                 fill_chars.append(BLANK_SQUARE)
 
             flags = 0
-            if is_circled(puzzle_cell, styles) or (
-                isinstance(solution_cell, dict) and is_circled(solution_cell, styles)
-            ):
+            if is_circled(puzzle_cell, styles):
                 flags |= CIRCLED
-            if cell_background_color(puzzle_cell, styles) is not None or (
-                isinstance(solution_cell, dict)
-                and cell_background_color(solution_cell, styles) is not None
-            ):
+            if cell_background_color(puzzle_cell, styles) is not None:
                 flags |= SHADED
             markup.append(flags)
 

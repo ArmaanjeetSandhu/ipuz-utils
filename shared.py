@@ -579,7 +579,9 @@ def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
             if starts_across or starts_down:
                 number += 1
 
-            label = cell_label(puzzle[r][c], empty, block) or str(number)
+            label = normalise_number(cell_label(puzzle[r][c], empty, block)) or str(
+                number
+            )
 
             if starts_across:
                 cells = []
@@ -733,21 +735,43 @@ def clue_group(clues, direction):
     return direction, []
 
 
+def normalise_number(number):
+    """Reads a clue or entry number in one consistent form.
+
+    Numbers written as digit strings lose any leading zeros and surrounding whitespace,
+    so ``"07"``, ``7`` and ``" 7 "`` all read as ``"7"``. Other text, such as a lettered
+    label, is kept as written.
+
+    Args:
+        number: A clue or entry number, as an int or a string.
+
+    Returns:
+        The number as a plain decimal string, the text itself for a non-numeric label,
+        or None if there is no number.
+    """
+    if number is None or isinstance(number, bool):
+        return None
+    text = str(number).strip()
+    if text.isascii() and text.isdigit():
+        return str(int(text))
+    return text or None
+
+
 def clue_number(clue):
     """Extracts the entry number from an ipuz clue in any common format.
 
     Args:
-        clue: A clue in ipuz form: a ``[number, text]`` pair, a mappingwith a
+        clue: A clue in ipuz form: a ``[number, text]`` pair, a mapping with a
             ``"number"`` key, or a bare string.
 
     Returns:
-        The clue number as a string, or None if no number is present.
+        The clue number as a string, normalised as by :func:`normalise_number`,
+        or None if no number is present.
     """
     if isinstance(clue, dict):
-        number = clue.get("number")
-        return None if number is None else str(number)
+        return normalise_number(clue.get("number"))
     if isinstance(clue, (list, tuple)) and len(clue) >= 1:
-        return str(clue[0])
+        return normalise_number(clue[0])
     return None
 
 
@@ -963,7 +987,7 @@ def detect_features(data):
     }
     for r, row in enumerate(puzzle):
         for c, cell in enumerate(row):
-            label = cell_label(cell, empty, block)
+            label = normalise_number(cell_label(cell, empty, block))
             if label and label != standard.get((r, c)):
                 add(CUSTOM_LABELS)
 

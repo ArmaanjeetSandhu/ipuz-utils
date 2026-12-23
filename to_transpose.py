@@ -49,12 +49,14 @@ TRANSPOSED_DIRECTION = {
     "Diagonal Up Left": "Diagonal Up Left",
 }
 
+_RENUMBERED_REMOVAL = "removed, since the entries are renumbered"
+
 
 def transpose_grid(grid, rows, cols):
     """Reflects a 2-D grid across its main diagonal.
 
-    The cell at ``(r, c)`` of the result is taken from ``(c, r)`` of the
-    input, so a ``rows x cols`` grid becomes a ``cols x rows`` grid.
+    The cell at ``(r, c)`` of the result is taken from ``(c, r)`` of the input, so a
+    ``rows x cols`` grid becomes a ``cols x rows`` grid.
 
     Args:
         grid: The 2-D list to transpose.
@@ -68,10 +70,8 @@ def transpose_grid(grid, rows, cols):
     for r in range(cols):
         row = []
         for c in range(rows):
-            try:
-                row.append(grid[c][r])
-            except IndexError:
-                row.append(None)
+            source = grid[c] if c < len(grid) else []
+            row.append(source[r] if r < len(source) else None)
         transposed.append(row)
     return transposed
 
@@ -79,20 +79,20 @@ def transpose_grid(grid, rows, cols):
 def transpose_value(value):
     """Swaps the directions named inside a solution cell.
 
-    A cell of an ipuz solution may give a different value for each
-    direction, as in ``{"Across": "Q", "Down": "Z"}``. Transposing the
-    grid turns Across into Down, so those keys must swap with it.
+    A cell of an ipuz solution may give a different value for each direction, as in
+    ``{"Across": "Q", "Down": "Z"}``. Transposing the grid turns Across into Down, so
+    those keys must swap with it.
 
-    A clue number repeated under a ``"cell"`` key, as Crossword Compiler
-    writes it, is dropped: ipuz defines that key only for the puzzle
-    grid, and the number no longer holds once the grid is renumbered.
+    A clue number repeated under a ``"cell"`` key, as Crossword Compiler writes it, is
+    dropped: ipuz defines that key only for the puzzle grid, and the number no longer
+    holds once the grid is renumbered.
 
     Args:
         value: A single cell drawn from an ipuz solution grid.
 
     Returns:
-        The cell with every direction replaced by the direction it
-        becomes in the transposed grid, and without any ``"cell"`` key.
+        The cell with every direction replaced by the direction it becomes in the
+        transposed grid, and without any ``"cell"`` key.
     """
     if isinstance(value, list):
         return [transpose_value(item) for item in value]
@@ -112,16 +112,14 @@ def transpose_value(value):
 def transpose_zone(zone):
     """Reflects an ipuz zone across the grid's main diagonal.
 
-    A zone names its cells by ``[column, row]`` coordinates, given as a
-    bounding rectangle, a line, or an explicit list of cells, so each
-    pair is swapped.
+    A zone names its cells by ``[column, row]`` coordinates, given as a bounding
+    rectangle, a line, or an explicit list of cells, so each pair is swapped.
 
     Args:
         zone: A single entry of an ipuz ``"zones"`` list.
 
     Returns:
-        A copy of the zone covering the same squares in the transposed
-        grid.
+        A copy of the zone covering the same squares in the transposed grid.
     """
     if not isinstance(zone, dict):
         return zone
@@ -152,8 +150,8 @@ def set_label(puzzle, r, c, label):
         puzzle: The 2-D puzzle grid, which is modified in place.
         r: Zero-indexed row coordinate.
         c: Zero-indexed column coordinate.
-        label: The cell's new label: an entry number, or the file's
-            ``"empty"`` marker for an unnumbered square.
+        label: The cell's new label: an entry number, or the file's ``"empty"`` marker
+            for an unnumbered square.
 
     Returns:
         None
@@ -168,15 +166,13 @@ def set_label(puzzle, r, c, label):
 def remove_stale_fields(data, changed):
     """Removes fields that transposing the puzzle has made invalid.
 
-    The checksum is a hash of the solution read row by row, which no
-    longer holds once the rows have become columns. Extension fields
-    (those with a colon in their name) are removed as the ipuz
-    specification directs: each is dropped unless the file's
+    The checksum is a hash of the solution read row by row, which no longer holds once
+    the rows have become columns. Extension fields (those with a colon in their name)
+    are removed as the ipuz specification directs: each is dropped unless the file's
     ``"volatile"`` field says it survives the changes made.
 
     Args:
-        data: The parsed ipuz data for the transposed puzzle, which is
-            modified in place.
+        data: The parsed ipuz data for the transposed puzzle, which is modified in place
         changed: The set of top-level fields the transpose has altered.
 
     Returns:
@@ -192,7 +188,8 @@ def remove_stale_fields(data, changed):
     if not isinstance(volatile, dict):
         volatile = {}
 
-    for field in list(data):
+    stale = []
+    for field in data:
         if ":" not in field:
             continue
 
@@ -203,8 +200,11 @@ def remove_stale_fields(data, changed):
 
         triggers = {name.strip() for name in volatility.split(",")}
         if volatility == "*" or triggers & changed:
-            del data[field]
-            removed.append(field)
+            stale.append(field)
+
+    for field in stale:
+        del data[field]
+        removed.append(field)
 
     return removed
 
@@ -217,8 +217,8 @@ def match_case(word, model):
         model: The string whose capitalisation should be imitated.
 
     Returns:
-        ``word`` in upper case, lower case, or title case, following
-        the style of ``model``.
+        ``word`` in upper case, lower case, or title case, following the style of
+        ``model``.
     """
     if model.isupper():
         return word.upper()
@@ -235,9 +235,9 @@ def build_renumber_map(original_entries, transposed_entries):
         transposed_entries: Entries of the transposed grid.
 
     Returns:
-        A dictionary mapping ``(direction, label)`` in the original
-        grid, where ``label`` is the entry's label as a string, to
-        ``(direction, number)`` in the transposed grid.
+        A dictionary mapping ``(direction, label)`` in the original grid, where
+        ``label`` is the entry's label as a string, to ``(direction, number)`` in the
+        transposed grid.
     """
     by_cells = {tuple(sorted(entry["cells"])): entry for entry in transposed_entries}
 
@@ -257,27 +257,24 @@ def build_renumber_map(original_entries, transposed_entries):
 def rewrite_references(text, mapping, sort_references=False):
     """Updates cross-references in a clue to suit the transposed grid.
 
-    Transposing renumbers the grid and turns every Across entry into a
-    Down entry and vice versa, so a clue reading "See 37-Across" must be
-    rewritten to name the new number and direction of that same entry.
-    Runs of references that share one direction word, such as
-    "17-, 27-, 39- and 47-Down", are rewritten as a whole.
+    Transposing renumbers the grid and turns every Across entry into a Down entry and
+    vice versa, so a clue reading "See 37-Across" must be rewritten to name the new
+    number and direction of that same entry. Runs of references that share one direction
+    word, such as "17-, 27-, 39- and 47-Down", are rewritten as a whole.
 
-    A run is left untouched if any entry it names cannot be resolved, so
-    that a typo or a reference to a nonexistent clue is preserved rather
-    than silently mangled.
+    A run is left untouched if any entry it names cannot be resolved, so that a typo or
+    a reference to a nonexistent clue is preserved rather than silently mangled.
 
     Args:
         text: The clue text to rewrite.
-        mapping: The ``(direction, number)`` map from
-            :func:`build_renumber_map`.
-        sort_references: If True, list the rewritten numbers in
-            ascending order rather than keeping their original order.
+        mapping: The ``(direction, number)`` map from :func:`build_renumber_map`.
+        sort_references: If True, list the rewritten numbers in ascending order rather
+            than keeping their original order.
 
     Returns:
-        A tuple ``(new_text, rewritten, unresolved)`` where ``rewritten``
-        counts the reference runs that were updated and ``unresolved``
-        counts those left untouched because an entry could not be found.
+        A tuple ``(new_text, rewritten, unresolved)`` where ``rewritten`` counts the
+        reference runs that were updated and ``unresolved`` counts those left untouched
+        because an entry could not be found.
     """
     counts = {"rewritten": 0, "unresolved": 0}
 
@@ -287,7 +284,7 @@ def rewrite_references(text, mapping, sort_references=False):
         canonical = "Across" if direction.lower() == "across" else "Down"
 
         numbers = [*re.findall(r"\d+", leading), final]
-        targets = [mapping.get((canonical, n)) for n in numbers]
+        targets = [mapping.get((canonical, str(int(n)))) for n in numbers]
 
         if any(t is None for t in targets):
             counts["unresolved"] += 1
@@ -311,30 +308,26 @@ def rewrite_references(text, mapping, sort_references=False):
 def renumber(data, clue_lookup, mapping, sort_references=False):
     """Recomputes clue numbers and remaps clues for the transposed grid.
 
-    Each entry of the transposed grid is matched back to the original
-    entry occupying the same cells (with coordinates swapped), so clues
-    follow their solutions. Because the transpose preserves the reading
-    order of every entry, an Across clue simply becomes a Down clue and
-    vice versa, and no solution is reversed. Cross-references inside the
-    clue text are rewritten to match the new numbering. Each clue keeps
-    its own format, and the clue lists keep whatever headings the file
-    gives them, such as ``"Across:Horizontales"``.
+    Each entry of the transposed grid is matched back to the original entry occupying
+    the same cells (with coordinates swapped), so clues follow their solutions. Because
+    the transpose preserves the reading order of every entry, an Across clue simply
+    becomes a Down clue and vice versa, and no solution is reversed. Cross-references
+    inside the clue text are rewritten to match the new numbering. Each clue keeps its
+    own format, and the clue lists keep whatever headings the file gives them, such as
+    ``"Across:Horizontales"``.
 
     Args:
-        data: The parsed ipuz data for the transposed puzzle. Its
-            ``"puzzle"`` grid is modified in place to carry the new
-            numbering, and its ``"clues"`` are replaced.
-        clue_lookup: The cell-keyed clue index built from the original
-            grid by :func:`build_clue_lookup`.
-        mapping: The ``(direction, number)`` map from
-            :func:`build_renumber_map`.
-        sort_references: If True, list rewritten reference numbers in
-            ascending order.
+        data: The parsed ipuz data for the transposed puzzle. Its ``"puzzle"`` grid is
+            modified in place to carry the new numbering, and its ``"clues"`` are
+            replaced.
+        clue_lookup: The cell-keyed clue index built from the original grid by
+            :func:`build_clue_lookup`.
+        mapping: The ``(direction, number)`` map from :func:`build_renumber_map`.
+        sort_references: If True, list rewritten reference numbers in ascending order.
 
     Returns:
-        A tuple ``(rewritten, unresolved)`` counting the cross-reference
-        runs that were updated and those left untouched because an entry
-        could not be found.
+        A tuple ``(rewritten, unresolved)`` counting the cross-reference runs that were
+        updated and those left untouched because an entry could not be found.
     """
     puzzle = data["puzzle"]
     block, _ = markers(data)
@@ -387,21 +380,20 @@ def renumber(data, clue_lookup, mapping, sort_references=False):
 def build_clue_lookup(data, entries):
     """Indexes a puzzle's clues by the cells their entries occupy.
 
-    Keying on cells rather than on clue numbers lets each clue follow
-    its entry through the transpose, which renumbers the grid. A clue
-    belongs to the entry whose first cell carries the clue's number as
-    its label, so grids labelled in some other way than standard
-    numbering are matched correctly too.
+    Keying on cells rather than on clue numbers lets each clue follow its entry through
+    the transpose, which renumbers the grid. A clue belongs to the entry whose first
+    cell carries the clue's number as its label, so grids labelled in some other way
+    than standard numbering are matched correctly too.
 
     Args:
         data: The parsed ipuz data.
-        entries: The entry list produced by :func:`extract_entries` for
-            the puzzle's grid.
+        entries: The entry list produced by :func:`extract_entries` for the puzzle's
+            grid.
 
     Returns:
-        A tuple ``(lookup, unmatched)`` where ``lookup`` maps a sorted
-        tuple of cell coordinates to its clue, and ``unmatched`` is the
-        number of Across and Down clues that belong to no entry.
+        A tuple ``(lookup, unmatched)`` where ``lookup`` maps a sorted tuple of cell
+        coordinates to its clue, and ``unmatched`` is the number of Across and Down
+        clues that belong to no entry.
     """
     clues = data.get("clues", {}) or {}
 
@@ -424,32 +416,30 @@ def build_clue_lookup(data, entries):
 def to_transpose(ipuz_file, out_file, sort_references=False):
     """Writes the transpose of an ipuz crossword to a new file.
 
-    Reflects the grid across its main diagonal, which turns every Across
-    entry into a Down entry and vice versa while leaving each answer
-    reading forwards. The grid is renumbered, the clues are carried
-    across to the entries they belong to, and any cross-references in
-    the clue text are updated to the new numbers and directions, so the
-    result is a fully valid crossword with the same fill as the original.
+    Reflects the grid across its main diagonal, which turns every Across entry into a
+    Down entry and vice versa while leaving each answer reading forwards. The grid is
+    renumbered, the clues are carried across to the entries they belong to, and any
+    cross-references in the clue text are updated to the new numbers and directions, so
+    the result is a fully valid crossword with the same fill as the original.
 
-    Cell styles, zones, and direction-specific solution values are
-    carried across too. A puzzle is refused if it relies on something
-    that cannot be carried across, such as bars between cells, and a
-    warning is printed for anything that has to be changed or removed.
+    Cell styles, zones, and direction-specific solution values are carried across too. A
+    puzzle is refused if it relies on something that cannot be carried across, such as
+    bars between cells, and a warning is printed for anything that has to be changed or
+    removed.
 
     Args:
         ipuz_file: Path to the .ipuz file to transpose.
         out_file: Path to write the transposed .ipuz file to.
-        sort_references: If True, list rewritten reference numbers in
-            ascending order rather than keeping their original order.
+        sort_references: If True, list rewritten reference numbers in ascending order
+            rather than keeping their original order.
 
     Returns:
-        A tuple ``(rewritten, unresolved)`` counting the cross-reference
-        runs that were updated and those left untouched because an entry
-        could not be found.
+        A tuple ``(rewritten, unresolved)`` counting the cross-reference runs that were
+        updated and those left untouched because an entry could not be found.
 
     Raises:
-        SystemExit: If the input cannot be read, contains no grid, or
-            uses a feature that cannot be transposed.
+        SystemExit: If the input cannot be read, contains no grid, or uses a feature
+            that cannot be transposed.
     """
     data = load_ipuz(
         ipuz_file,
@@ -463,9 +453,9 @@ def to_transpose(ipuz_file, out_file, sort_references=False):
         ),
         warn={
             CUSTOM_LABELS: "replaced by standard numbering",
-            CLUE_LABELS: "removed, since the entries are renumbered",
-            CLUE_LINKS: "removed, since the entries are renumbered",
-            SOLUTION_LABELS: "removed, since the entries are renumbered",
+            CLUE_LABELS: _RENUMBERED_REMOVAL,
+            CLUE_LINKS: _RENUMBERED_REMOVAL,
+            SOLUTION_LABELS: _RENUMBERED_REMOVAL,
             ORIENTED_STYLES: "kept as they are, so they may need adjusting",
         },
     )
@@ -533,18 +523,28 @@ def to_transpose(ipuz_file, out_file, sort_references=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Write the transpose of an ipuz crossword: the grid reflected across its main diagonal, which swaps Across and Down entries while leaving every answer reading forwards."
+        description=(
+            "Write the transpose of an ipuz crossword: the grid reflected across its "
+            "main diagonal, which swaps Across and Down entries while leaving every "
+            "answer reading forwards."
+        )
     )
     parser.add_argument("ipuz_file", help="Path to the .ipuz file to read.")
     parser.add_argument(
         "--out",
         default=None,
-        help="Path to write the transposed .ipuz file to (default: <name>_transpose.ipuz).",
+        help=(
+            "Path to write the transposed .ipuz file to (default: "
+            "<name>_transpose.ipuz)."
+        ),
     )
     parser.add_argument(
         "--sort-references",
         action="store_true",
-        help="List rewritten cross-reference numbers in ascending order instead of keeping their original order.",
+        help=(
+            "List rewritten cross-reference numbers in ascending order instead of "
+            "keeping their original order."
+        ),
     )
 
     args = parser.parse_args()
