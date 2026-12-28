@@ -21,16 +21,15 @@ from shared import (
     ZONES,
     cell_background_color,
     cell_value,
-    clue_group,
-    clue_number,
     clue_text,
     extract_entries,
+    has_many_values,
     is_circled,
     load_ipuz,
     make_is_playable,
     markers,
+    match_clues,
     named_styles,
-    normalise_number,
     plain_text,
     print_warning,
 )
@@ -174,9 +173,6 @@ class _TextEncoder:
         except UnicodeEncodeError:
             self.replaced = True
             encoded = cleaned.encode("iso-8859-1", errors="replace")
-        if len(encoded) != len(grid):
-            self.replaced = True
-            encoded = encoded[: len(grid)].ljust(len(grid), b"?")
         return encoded
 
 
@@ -238,42 +234,13 @@ def _clue_text_value(clue):
     return plain_text(text)
 
 
-def _clue_cells_key(clue):
-    """Reads the cells a clue dictionary names for its entry.
-
-    ipuz gives these as ``[column, row]`` pairs, one-based. PUZ has no such field -- the
-    entry is known from its number -- but a clue that lists its cells can still be
-    matched to its entry by them.
-
-    Args:
-        clue: A clue in ipuz form.
-
-    Returns:
-        A sorted tuple of ``(row, column)`` zero-based coordinates, or None if the clue
-        lists no cells that can be read.
-    """
-    if not isinstance(clue, dict):
-        return None
-    cells = clue.get("cells")
-    if not isinstance(cells, list) or not cells:
-        return None
-    try:
-        return tuple(sorted((int(row) - 1, int(col) - 1) for col, row in cells))
-    except (TypeError, ValueError):
-        return None
-
-
 def build_clue_texts(data, entries):
     """Matches an ipuz puzzle's clues to its entries, in PUZ order.
 
     PUZ stores one clue string per entry, Across and Down entries interleaved in reading
     order, with the Across clue first where a cell starts both. It assigns numbers
-    itself from the shape of the grid, so each ipuz clue is matched to its entry by the
-    cells it lists, then by its number against the number its first cell is labelled
-    with in the ipuz grid, then by its number against the standard number. A clue with
-    no number at all takes the next entry of its direction that no numbered clue has
-    claimed, in list order. A clue serving several entries, given with ``"numbers"``,
-    has its text repeated for each of them. Entries no clue is matched to are given an
+    itself from the shape of the grid, so clues are matched to entries here, as
+    described in :func:`shared.match_clues`. Entries no clue is matched to are given an
     empty string.
 
     Args:
@@ -286,82 +253,40 @@ def build_clue_texts(data, entries):
         clue per entry, ``missing`` counts the entries no clue was matched to, and
         ``unmatched`` counts the Across and Down clues matched to no entry.
     """
-    by_cells = {}
-    by_number = {}
-    unnumbered = {"Across": [], "Down": []}
-    total = 0
-
-    for direction in ("Across", "Down"):
-        for clue in clue_group(data.get("clues"), direction)[1]:
-            total += 1
-            text = _clue_text_value(clue)
-            cells_key = _clue_cells_key(clue)
-            if cells_key is not None:
-                by_cells[cells_key] = (text, total)
-                continue
-
-            numbers = clue.get("numbers") if isinstance(clue, dict) else None
-            if isinstance(numbers, list) and numbers:
-                for number in numbers:
-                    by_number[(direction, normalise_number(number))] = (text, total)
-                continue
-
-            number = normalise_number(clue_number(clue))
-            if number is None:
-                unnumbered[direction].append((text, total))
-            else:
-                by_number[(direction, number)] = (text, total)
-
-    texts = []
-    used = set()
-    missing = 0
-    queues = {direction: list(clues) for direction, clues in unnumbered.items()}
-
-    for entry in entries:
-        found = by_cells.get(tuple(sorted(entry["cells"])))
-        if found is None:
-            found = by_number.get(
-                (entry["direction"], normalise_number(entry["label"]))
-            )
-        if found is None:
-            found = by_number.get((entry["direction"], str(entry["number"])))
-        if found is None and queues[entry["direction"]]:
-            found = queues[entry["direction"]].pop(0)
-
-        if found is None:
-            texts.append("")
-            missing += 1
-        else:
-            texts.append(found[0])
-            used.add(found[1])
-
-    return texts, missing, total - len(used)
+    matched, unmatched = match_clues(data.get("clues"), entries)
+    texts = ["" if clue is None else _clue_text_value(clue) for clue in matched]
+    return texts, matched.count(None), unmatched
 
 
-def _reject_unsupported_saved(data, ipuz_file):
-    """Refuses a saved grid holding several or per-direction values.
+def _reject_unsupported_fill(data, ipuz_file):
+    """Refuses prefilled or saved cells holding several or per-direction values.
 
-    PUZ's second grid holds one character per cell, so a saved cell that gives a value
-    for each direction, or several values at once, cannot be carried over.
+    PUZ's fill grid holds one character per cell, so a cell that gives a value for each
+    direction, or several values at once, cannot be carried over, whether the value is
+    prefilled in the puzzle grid or held in the saved grid.
 
     Args:
         data: The parsed ipuz data.
         ipuz_file: Path of the file, for error messages.
 
     Raises:
-        SystemExit: If the saved grid uses such values.
+        SystemExit: If either grid uses such values.
     """
-    for row in data.get("saved") or []:
-        for cell in row:
-            if isinstance(cell, list) or (
-                isinstance(cell, dict)
-                and any(key not in ("value", "style", "cell") for key in cell)
-            ):
-                _fail(
-                    ipuz_file,
-                    "the saved grid holds several or direction-specific "
-                    "values, which PUZ cannot represent",
-                )
+    prefilled = (
+        cell.get("value")
+        for row in data["puzzle"]
+        for cell in row
+        if isinstance(cell, dict)
+    )
+    saved = (cell for row in data.get("saved") or [] for cell in row)
+
+    for source, cells in (("puzzle", prefilled), ("saved", saved)):
+        if any(has_many_values(cell) for cell in cells):
+            _fail(
+                ipuz_file,
+                f"the {source} grid holds several or direction-specific values, which "
+                "PUZ cannot represent",
+            )
 
 
 def build_grids(data, rows, cols, encoder, ipuz_file):
@@ -387,10 +312,10 @@ def build_grids(data, rows, cols, encoder, ipuz_file):
         as bytes and the list of extension sections, already packed.
 
     Raises:
-        SystemExit: If a playable square has no solution letter, or the saved grid
-            cannot be represented.
+        SystemExit: If a playable square has no solution letter, or a prefilled or saved
+            value cannot be represented.
     """
-    _reject_unsupported_saved(data, ipuz_file)
+    _reject_unsupported_fill(data, ipuz_file)
 
     block, empty = markers(data)
     styles = named_styles(data)
@@ -555,9 +480,9 @@ def to_puz(ipuz_file, out_file):
     extension as a non-standard shading flag, prefilled letters and any saved solve into
     the fill grid, and a solution value of more than one character into rebus
     extensions. Bars between cells, zones, entries in any direction other than Across
-    and Down, and solution cells holding several or direction-specific values cannot be
-    represented in PUZ, so a puzzle using them is refused; anything else PUZ has no
-    place for is reported in a warning and left out.
+    and Down, and solution, prefilled, or saved cells holding several or
+    direction-specific values cannot be represented in PUZ, so a puzzle using them is
+    refused; anything else PUZ has no place for is reported in a warning and left out.
 
     Args:
         ipuz_file: Path to the .ipuz file to convert.

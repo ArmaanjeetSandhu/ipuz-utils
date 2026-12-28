@@ -6,6 +6,7 @@ from shared import (
     BLOCK,
     EMPTY,
     MULTI_VALUES,
+    entry_word,
     extract_entries,
     grid_dimensions,
     letter_at,
@@ -105,21 +106,6 @@ def compare_squares(
     percentage = (matching / total_white) * 100
 
     return matching, total_white, percentage
-
-
-def entry_word(solution, cells, block=BLOCK, empty=EMPTY):
-    """Reads the word an entry spells out in a solution grid.
-
-    Args:
-        solution: A 2-D list representing the solution grid.
-        cells: The ordered list of ``(row, col)`` coordinates the entry occupies.
-        block: The ``"block"`` marker of the solution's file.
-        empty: The ``"empty"`` marker of the solution's file.
-
-    Returns:
-        The entry's letters joined into a single uppercase string.
-    """
-    return "".join(letter_at(solution, r, c, block, empty) for r, c in cells)
 
 
 def compare_entries(

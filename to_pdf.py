@@ -1,7 +1,6 @@
 import argparse
 import math
 import os
-import sys
 from dataclasses import dataclass
 
 from reportlab.lib.pagesizes import letter
@@ -30,16 +29,17 @@ from shared import (
     clue_heading,
     clue_number,
     clue_text,
+    entry_word,
     extract_entries,
     is_block,
     is_circled,
     is_omitted,
-    letter_at,
     load_ipuz,
     markers,
     named_styles,
     plain_text,
     print_warning,
+    read_text,
     split_direction,
 )
 
@@ -90,7 +90,7 @@ WHITE = (1, 1, 1)
 BLACK = (0, 0, 0)
 
 PAGE_MARGIN = 36
-SIDE_MARGIN = 36
+SIDE_MARGIN = 30
 BOTTOM_MARGIN = 36
 COPYRIGHT_PT = 8
 COLUMN_PADDING = 10
@@ -100,7 +100,7 @@ GRID_LINE_WIDTH = 1
 GRID_TOP_GAP = 3
 GRID_HEIGHT_RATIO = 4 / 9
 
-HEADER_LEFT = 30
+HEADER_LEFT = SIDE_MARGIN
 HEADER_TOP = 40
 HEADER_TITLE_SIZE = 16
 HEADER_TITLE_GAP = 14
@@ -113,7 +113,6 @@ HEADER_RULE_WIDTH = 1
 HEADER_TO_CONTENT = 20
 HEADER_LINE_LEADING = 1.25
 
-MAX_CLUE_PT = 14
 CLUE_SPACING = 0.3
 LINE_MARGIN_SPACES = 1.5
 HEADING_EXTRA = 2
@@ -132,6 +131,7 @@ SPACING_STRICTNESS_STEP = 0.1
 EMERGENCY_LIMIT = 20
 
 HEADING_FONT_EXTRA = 2
+MAX_CLUE_PT = HEADER_TITLE_SIZE - HEADING_FONT_EXTRA - 2
 HEADING_RULE_GAP = 1.5
 HEADING_RULE_WIDTH = 0.5
 
@@ -179,7 +179,6 @@ class GridLayout:
     x: float
     y: float
     width: float
-    height: float
 
 
 @dataclass(frozen=True)
@@ -201,7 +200,6 @@ class ClueFit:
     """The clue font size and spacing chosen to fill the columns."""
 
     size: float
-    line_padding: float
     column_padding: dict
     skip_column: bool
     manual_spacing: bool
@@ -292,6 +290,35 @@ def choose_columns(rows, cols, clue_length):
     return 3, 1
 
 
+def break_long_line(line, font, size, width):
+    """Break a line that is wider than the available width into chunks.
+
+    Words wider than the available width are broken across lines, so that even an
+    unbroken string stays inside its column.
+
+    Args:
+        line (str): The line to break.
+        font (str): Name of the font the line is set in.
+        size (float): Font size in points.
+        width (float): Width available in points.
+
+    Returns:
+        list[str]: The line split into pieces that each fit the width.
+    """
+    if not line or pdfmetrics.stringWidth(line, font, size) <= width:
+        return [line]
+    chunks = []
+    chunk = ""
+    for char in line:
+        if chunk and pdfmetrics.stringWidth(chunk + char, font, size) > width:
+            chunks.append(chunk)
+            chunk = char
+        else:
+            chunk += char
+    chunks.append(chunk)
+    return chunks
+
+
 def wrap_clue(text, width, font, size, has_header=False):
     """Wrap a clue to a column width, keeping a heading on its own line.
 
@@ -312,7 +339,11 @@ def wrap_clue(text, width, font, size, has_header=False):
     if has_header:
         header = lines[0]
         text = "\n".join(lines[1:])
-    wrapped = simpleSplit(text, font, size, width)
+    wrapped = [
+        piece
+        for line in simpleSplit(text, font, size, width)
+        for piece in break_long_line(line, font, size, width)
+    ]
     return [header, *wrapped] if has_header else wrapped
 
 
@@ -406,10 +437,7 @@ def solution_answers(puzzle, solution, block, empty):
             can find it; where the two clash, the grid's own label takes priority.
     """
     entries = extract_entries(puzzle, block, empty)
-    words = [
-        "".join(letter_at(solution, r, c, block, empty) for r, c in entry["cells"])
-        for entry in entries
-    ]
+    words = [entry_word(solution, entry["cells"], block, empty) for entry in entries]
     answers = {
         (entry["direction"], str(entry["number"])): word
         for entry, word in zip(entries, words, strict=True)
@@ -438,15 +466,7 @@ def read_details(details_file):
         SystemExit: If the file cannot be found or read as UTF-8 text; the program
             prints an error message and exits with status code 1.
     """
-    try:
-        with open(details_file, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except FileNotFoundError:
-        print(f"Error: Could not find the file '{details_file}'")
-        sys.exit(1)
-    except (OSError, UnicodeDecodeError) as exc:
-        print(f"Error: Could not read '{details_file}' as text ({exc}).")
-        sys.exit(1)
+    lines = read_text(details_file).splitlines()
     return [line.rstrip() for line in lines if line.strip()]
 
 
@@ -528,19 +548,8 @@ def wrap_header_lines(text, font, size, width):
     lines = []
     for paragraph in text.split("\n"):
         for line in simpleSplit(paragraph, font, size, width) or [""]:
-            if pdfmetrics.stringWidth(line, font, size) <= width:
-                lines.append(line)
-                continue
-            chunk = ""
-            for char in line:
-                if chunk and pdfmetrics.stringWidth(chunk + char, font, size) > width:
-                    lines.append(chunk)
-                    chunk = char
-                else:
-                    chunk += char
-            if chunk:
-                lines.append(chunk)
-    return lines or [""]
+            lines.extend(break_long_line(line, font, size, width))
+    return lines
 
 
 def draw_header_block(c, text, y, width, font, size, leading, gap):
@@ -668,7 +677,6 @@ def layout_submission_grid(page_width, page_height, rows, cols):
         x=(page_width - width) / 2,
         y=(page_height - height) / 2,
         width=width,
-        height=height,
     )
 
 
@@ -709,14 +717,9 @@ def layout_puzzle_page(
         - 2 * SIDE_MARGIN
         - num_full_columns * (column_width + COLUMN_PADDING)
     )
-    if num_columns == 2:
-        grid_width = page_width - 2 * SIDE_MARGIN
-
     if num_full_columns == 0:
         grid_height = page_height * GRID_HEIGHT_RATIO
-        grid_width = (grid_height / rows) * cols
-        if grid_width > page_width - 2 * PAGE_MARGIN:
-            grid_width = page_width - 2 * PAGE_MARGIN
+        grid_width = min((grid_height / rows) * cols, page_width - 2 * PAGE_MARGIN)
 
     grid_height = (grid_width / cols) * rows
 
@@ -777,7 +780,6 @@ def layout_puzzle_page(
         x=grid_x,
         y=grid_y,
         width=grid_width,
-        height=grid_height,
     )
     columns = ColumnLayout(
         columns=num_columns,
@@ -1070,7 +1072,7 @@ def draw_submission_pages(c, groups, answers, left, right, page_height):
     for index, (heading, entries) in enumerate(rows):
         if index:
             y -= SUBMISSION_GROUP_GAP
-        first_lines = simpleSplit(entries[0][1], font, size, text_width) or [""]
+        first_lines = wrap_clue(entries[0][1], text_width, font, size) or [""]
         make_room(line_height * 2 + len(first_lines) * line_height)
 
         c.setFont(bold, SUBMISSION_HEADING_SIZE)
@@ -1081,7 +1083,7 @@ def draw_submission_pages(c, groups, answers, left, right, page_height):
         y -= line_height + SUBMISSION_HEADING_GAP
 
         for num, text, answer in entries:
-            lines = simpleSplit(text, font, size, text_width) or [""]
+            lines = wrap_clue(text, text_width, font, size) or [""]
             make_room(len(lines) * line_height)
 
             if num:
@@ -1127,9 +1129,7 @@ def clue_arrays(groups):
     return clues_by_list, numbers_by_list
 
 
-def spare_padding(
-    max_y, header_height, heading_pt, lines, clues, clue_pt, line_padding
-):
+def spare_padding(max_y, header_height, heading_pt, lines, clues, clue_pt):
     """Work out the padding to leave between the clues of a column.
 
     Divides the space left in the column, after its clues, between the gaps between
@@ -1142,14 +1142,12 @@ def spare_padding(
         lines (int): Lines of text in the column.
         clues (int): Clues in the column.
         clue_pt (float): Font size of the clues.
-        line_padding (float): Extra space after each line.
 
     Returns:
         float: The padding between clues, which may be infinity or NaN.
     """
     return js_divide(
-        (max_y - (PAGE_MARGIN + header_height + heading_pt))
-        - lines * (clue_pt + line_padding),
+        (max_y - (PAGE_MARGIN + header_height + heading_pt)) - lines * clue_pt,
         clues - 1,
     )
 
@@ -1201,7 +1199,6 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
 
     clue_pt = MAX_CLUE_PT
     max_pt = MAX_CLUE_PT
-    line_padding = 0
     clue_padding = clue_pt * CLUE_SPACING
     column_padding = {}
     manual_spacing = columns.full_columns == 0
@@ -1209,6 +1206,15 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
     emergency_button = 0
     skip_column = False
     max_line_ypos = page_height - BOTTOM_MARGIN - COPYRIGHT_PT
+
+    def make_fit():
+        return ClueFit(
+            size=clue_pt,
+            column_padding=column_padding,
+            skip_column=skip_column,
+            manual_spacing=manual_spacing,
+            number_length=max_number_length,
+        )
 
     for _ in range(FIT_ATTEMPTS):
         if manual_spacing:
@@ -1234,9 +1240,14 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
                     i == 0,
                 )
 
-                if (
-                    line_ypos + (len(lines) - 1) * (clue_pt + line_padding)
-                ) > max_line_ypos:
+                overflow = (line_ypos + (len(lines) - 1) * clue_pt) > max_line_ypos
+                empty_overflow = (not lines or not lines[0]) and (
+                    line_ypos + EMPTY_CLUE_LINES * clue_pt > max_line_ypos
+                )
+
+                if overflow or empty_overflow:
+                    if empty_overflow and not overflow:
+                        skip_column = True
                     column_padding[my_column] = spare_padding(
                         max_line_ypos,
                         columns.header_height,
@@ -1244,26 +1255,6 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
                         lines_in_column,
                         clues_in_column,
                         clue_pt,
-                        line_padding,
-                    )
-                    my_column += 1
-                    line_ypos = PAGE_MARGIN + columns.header_height + clue_pt
-                    clues_in_column = 0
-                    lines_in_column = 0
-                    heading_pt = 0
-                elif (not lines or not lines[0]) and (
-                    line_ypos + EMPTY_CLUE_LINES * (clue_pt + line_padding)
-                    > max_line_ypos
-                ):
-                    skip_column = True
-                    column_padding[my_column] = spare_padding(
-                        max_line_ypos,
-                        columns.header_height,
-                        heading_pt,
-                        lines_in_column,
-                        clues_in_column,
-                        clue_pt,
-                        line_padding,
                     )
                     my_column += 1
                     line_ypos = PAGE_MARGIN + columns.header_height + clue_pt
@@ -1278,18 +1269,16 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
                         line_ypos == PAGE_MARGIN + columns.header_height + clue_pt
                         and not line
                     ):
-                        line_ypos -= clue_pt + clue_padding + line_padding
+                        line_ypos -= clue_pt + clue_padding
                         lines_in_column -= 1
                         clues_in_column -= 1
 
                     if i == 0 and j == 0:
                         heading_pt += HEADING_EXTRA
-                        line_ypos += (
-                            clue_pt + line_padding + clue_padding + HEADING_EXTRA
-                        )
+                        line_ypos += clue_pt + clue_padding + HEADING_EXTRA
                         clues_in_column += 1
                     else:
-                        line_ypos += clue_pt + line_padding
+                        line_ypos += clue_pt
 
                 clues_in_column += 1
                 line_ypos += clue_padding
@@ -1301,7 +1290,6 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
             lines_in_column,
             clues_in_column,
             clue_pt,
-            line_padding,
         )
 
         if my_column > columns.columns - 1:
@@ -1326,14 +1314,7 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
                 spacing_strictness += SPACING_STRICTNESS_STEP
                 emergency_button = 0
         else:
-            candidate = ClueFit(
-                size=clue_pt,
-                line_padding=line_padding,
-                column_padding=column_padding,
-                skip_column=skip_column,
-                manual_spacing=manual_spacing,
-                number_length=max_number_length,
-            )
+            candidate = make_fit()
             if clues_fit_on_page(
                 c, clues_by_list, numbers_by_list, columns, page_height, candidate, font
             ):
@@ -1342,14 +1323,7 @@ def fit_clues(c, clues_by_list, numbers_by_list, columns, page_height, font):
             clue_pt = max_pt
             clue_padding = clue_pt * CLUE_SPACING
 
-    return ClueFit(
-        size=clue_pt,
-        line_padding=line_padding,
-        column_padding=column_padding,
-        skip_column=skip_column,
-        manual_spacing=manual_spacing,
-        number_length=max_number_length,
-    )
+    return make_fit()
 
 
 def clue_layout_events(
@@ -1375,14 +1349,13 @@ def clue_layout_events(
             the coordinates to draw at, and ``size`` is the font size.
     """
     clue_pt = fit.size
-    line_padding = fit.line_padding
     column_padding = fit.column_padding
     skip_column = fit.skip_column
     manual_spacing = fit.manual_spacing
 
     number_margin = c.stringWidth("9" * fit.number_length, font, clue_pt)
-    number_xpos = columns.left + number_margin
     line_margin = LINE_MARGIN_SPACES * c.stringWidth(" ", font, clue_pt)
+    number_xpos = columns.left + number_margin
     line_xpos = number_xpos + line_margin
     line_ypos = PAGE_MARGIN + columns.header_height + clue_pt
     my_column = 0
@@ -1392,7 +1365,6 @@ def clue_layout_events(
 
     if manual_spacing:
         clue_padding = clue_pt * CLUE_SPACING
-        clue_pt = MAX_CLUE_PT
 
     for group, (clues, numbers) in enumerate(
         zip(clues_by_list, numbers_by_list, strict=False)
@@ -1408,10 +1380,7 @@ def clue_layout_events(
             )
 
             if not manual_spacing and (
-                (
-                    line_ypos + (len(lines) - 1) * (clue_pt + line_padding)
-                    > max_line_ypos + FIT_EPSILON
-                )
+                (line_ypos + (len(lines) - 1) * clue_pt > max_line_ypos + FIT_EPSILON)
                 or ((not lines or not lines[0]) and skip_column)
             ):
                 my_column += 1
@@ -1431,7 +1400,7 @@ def clue_layout_events(
                     line_ypos == PAGE_MARGIN + columns.header_height + clue_pt
                     and not line
                 ):
-                    line_ypos -= clue_pt + clue_padding + line_padding
+                    line_ypos -= clue_pt + clue_padding
 
                 if i == 0 and j == 0:
                     if manual_spacing and group == 1:
@@ -1452,7 +1421,7 @@ def clue_layout_events(
                         line,
                         clue_pt + HEADING_FONT_EXTRA,
                     )
-                    line_ypos += clue_pt + line_padding + clue_padding
+                    line_ypos += clue_pt + clue_padding
                     yield (
                         "number",
                         number_xpos,
@@ -1476,7 +1445,7 @@ def clue_layout_events(
                         line,
                         clue_pt,
                     )
-                    line_ypos += clue_pt + line_padding
+                    line_ypos += clue_pt
 
             line_ypos += clue_padding
 
@@ -1533,7 +1502,6 @@ def draw_fitted_clues(
     Returns:
         None
     """
-    c.setFont(font, fit.size)
     for kind, x, y, text, size in clue_layout_events(
         c, clues_by_list, numbers_by_list, columns, page_height, fit, font
     ):

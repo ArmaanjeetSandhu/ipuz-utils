@@ -16,13 +16,13 @@ from shared import (
     SOLUTION_LABELS,
     UNNUMBERED_CLUES,
     clue_group,
-    clue_number,
     clue_text,
     extract_entries,
     grid_dimensions,
     load_ipuz,
     make_is_playable,
     markers,
+    match_clues,
     print_warning,
     rebuild_clue,
 )
@@ -237,21 +237,21 @@ def build_renumber_map(original_entries, transposed_entries):
     Returns:
         A dictionary mapping ``(direction, label)`` in the original grid, where
         ``label`` is the entry's label as a string, to ``(direction, number)`` in the
-        transposed grid.
+        transposed grid. An entry is also keyed by its standard number, where that is
+        not another entry's label.
     """
     by_cells = {tuple(sorted(entry["cells"])): entry for entry in transposed_entries}
 
-    mapping = {}
+    by_label = {}
+    by_standard = {}
     for entry in original_entries:
         key = tuple(sorted((c, r) for r, c in entry["cells"]))
-        target = by_cells.get(key)
-        if target is not None:
-            mapping[(entry["direction"], entry["label"])] = (
-                target["direction"],
-                target["number"],
-            )
+        target = by_cells[key]
+        value = (target["direction"], target["number"])
+        by_label[(entry["direction"], entry["label"])] = value
+        by_standard[(entry["direction"], str(entry["number"]))] = value
 
-    return mapping
+    return {**by_standard, **by_label}
 
 
 def rewrite_references(text, mapping, sort_references=False):
@@ -381,9 +381,8 @@ def build_clue_lookup(data, entries):
     """Indexes a puzzle's clues by the cells their entries occupy.
 
     Keying on cells rather than on clue numbers lets each clue follow its entry through
-    the transpose, which renumbers the grid. A clue belongs to the entry whose first
-    cell carries the clue's number as its label, so grids labelled in some other way
-    than standard numbering are matched correctly too.
+    the transpose, which renumbers the grid. Clues are matched to entries as described
+    in :func:`shared.match_clues`.
 
     Args:
         data: The parsed ipuz data.
@@ -395,22 +394,13 @@ def build_clue_lookup(data, entries):
         coordinates to its clue, and ``unmatched`` is the number of Across and Down
         clues that belong to no entry.
     """
-    clues = data.get("clues", {}) or {}
-
-    by_key = {}
-    total = 0
-    for direction in ("Across", "Down"):
-        for clue in clue_group(clues, direction)[1]:
-            total += 1
-            by_key[(direction, clue_number(clue))] = clue
-
-    lookup = {}
-    for entry in entries:
-        key = (entry["direction"], entry["label"])
-        if key in by_key:
-            lookup[tuple(sorted(entry["cells"]))] = by_key[key]
-
-    return lookup, total - len(lookup)
+    matched, unmatched = match_clues(data.get("clues"), entries)
+    lookup = {
+        tuple(sorted(entry["cells"])): clue
+        for entry, clue in zip(entries, matched, strict=True)
+        if clue is not None
+    }
+    return lookup, unmatched
 
 
 def to_transpose(ipuz_file, out_file, sort_references=False):
@@ -422,10 +412,10 @@ def to_transpose(ipuz_file, out_file, sort_references=False):
     cross-references in the clue text are updated to the new numbers and directions, so
     the result is a fully valid crossword with the same fill as the original.
 
-    Cell styles, zones, and direction-specific solution values are carried across too. A
-    puzzle is refused if it relies on something that cannot be carried across, such as
-    bars between cells, and a warning is printed for anything that has to be changed or
-    removed.
+    Cell styles, zones, and direction-specific solution, saved, and prefilled values are
+    carried across too. A puzzle is refused if it relies on something that cannot be
+    carried across, such as bars between cells, and a warning is printed for anything
+    that has to be changed or removed.
 
     Args:
         ipuz_file: Path to the .ipuz file to transpose.
@@ -484,12 +474,16 @@ def to_transpose(ipuz_file, out_file, sort_references=False):
                 [transpose_value(cell) for cell in row] for row in transposed[key]
             ]
 
+    for row in transposed["puzzle"]:
+        for cell in row:
+            if isinstance(cell, dict) and "value" in cell:
+                cell["value"] = transpose_value(cell["value"])
+
     if transposed.get("zones"):
         transposed["zones"] = [transpose_zone(zone) for zone in transposed["zones"]]
         changed.add("zones")
 
-    if transposed.get("dimensions"):
-        transposed["dimensions"] = {"width": rows, "height": cols}
+    transposed["dimensions"] = {"width": rows, "height": cols}
 
     mapping = build_renumber_map(
         original_entries, extract_entries(transposed["puzzle"], block)

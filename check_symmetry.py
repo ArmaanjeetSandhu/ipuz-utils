@@ -152,7 +152,7 @@ def describe_symmetry_group(results):
         A short human-readable description of the combined symmetry.
     """
     held = frozenset(r["key"] for r in results if r["holds"] is True)
-    return _GROUP_NAMES.get(held, "an unexpected combination of symmetries")
+    return _GROUP_NAMES[held]
 
 
 if __name__ == "__main__":

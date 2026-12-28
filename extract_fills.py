@@ -5,8 +5,8 @@ from shared import (
     EMPTY,
     MULTI_VALUES,
     OTHER_DIRECTIONS,
+    entry_word,
     extract_entries,
-    letter_at,
     load_ipuz,
     markers,
     single_file_parser,
@@ -31,7 +31,7 @@ def extract_fills(puzzle, solution, block=BLOCK, empty=EMPTY):
         Across and Down entries with no distinction between the two.
     """
     return sorted(
-        "".join(letter_at(solution, r, c, block, empty) for r, c in entry["cells"])
+        entry_word(solution, entry["cells"], block, empty)
         for entry in extract_entries(puzzle, block)
     )
 

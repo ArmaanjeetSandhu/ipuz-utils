@@ -29,7 +29,6 @@ DIRECTIONS = (
 BARS = "bars"
 ORIENTED_STYLES = "oriented_styles"
 STYLES = "styles"
-CIRCLES = "circles"
 SHADED_SQUARES = "shaded_squares"
 GIVENS = "givens"
 ZONES = "zones"
@@ -49,7 +48,6 @@ _FEATURE_DESCRIPTIONS = {
     BARS: "bars between cells",
     ORIENTED_STYLES: "cell styles that depend on the grid's orientation",
     STYLES: "cell styles",
-    CIRCLES: "circled squares",
     SHADED_SQUARES: "shaded squares",
     GIVENS: "prefilled cell values",
     ZONES: "zones",
@@ -116,6 +114,29 @@ def _fail(ipuz_file, reason) -> NoReturn:
     """
     print(f"Error: '{ipuz_file}' {reason}.")
     sys.exit(1)
+
+
+def read_text(path):
+    """Reads a UTF-8 text file, exiting with a message if that is not possible.
+
+    Args:
+        path: Path of the file to read.
+
+    Returns:
+        The file's contents as a string.
+
+    Raises:
+        SystemExit: If the file cannot be found or read as UTF-8 text.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        print(f"Error: Could not find the file '{path}'")
+        sys.exit(1)
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"Error: Could not read '{path}' as text ({exc}).")
+        sys.exit(1)
 
 
 def _is_grid(value):
@@ -284,11 +305,7 @@ def load_ipuz(ipuz_file, require=(), reject=(), warn=None, unused_fields=None):
             ``reject``.
     """
     try:
-        with open(ipuz_file, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        print(f"Error: Could not find the file '{ipuz_file}'")
-        sys.exit(1)
+        data = json.loads(read_text(ipuz_file))
     except json.JSONDecodeError as exc:
         print(f"Error: '{ipuz_file}' is not valid JSON ({exc}).")
         sys.exit(1)
@@ -560,7 +577,7 @@ def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
         A list of dictionaries, each with keys ``"direction"``, ``"number"``,
         ``"label"``, and ``"cells"``. ``"number"`` is the entry's number under standard
         numbering, ``"label"`` is the label the grid itself gives the entry's first cell
-        (or the standard number as a string if that cell is the entry occupies.
+        (or the standard number as a string if the cell has no label).
     """
     is_playable = make_is_playable(puzzle, block)
     rows, cols = grid_dimensions(puzzle)
@@ -583,30 +600,22 @@ def extract_entries(puzzle, block=BLOCK, empty=EMPTY):
                 number
             )
 
-            if starts_across:
-                cells = []
-                cc = c
-                while is_playable(r, cc):
-                    cells.append((r, cc))
-                    cc += 1
-                entries.append(
-                    {
-                        "direction": "Across",
-                        "number": number,
-                        "label": label,
-                        "cells": cells,
-                    }
-                )
+            for direction, dr, dc, starts in (
+                ("Across", 0, 1, starts_across),
+                ("Down", 1, 0, starts_down),
+            ):
+                if not starts:
+                    continue
 
-            if starts_down:
                 cells = []
-                rr = r
-                while is_playable(rr, c):
-                    cells.append((rr, c))
-                    rr += 1
+                rr, cc = r, c
+                while is_playable(rr, cc):
+                    cells.append((rr, cc))
+                    rr += dr
+                    cc += dc
                 entries.append(
                     {
-                        "direction": "Down",
+                        "direction": direction,
                         "number": number,
                         "label": label,
                         "cells": cells,
@@ -699,6 +708,21 @@ def letter_at(solution, r, c, block=BLOCK, empty=EMPTY):
         return ""
 
     return cell_value(cell, block, empty).upper()
+
+
+def entry_word(solution, cells, block=BLOCK, empty=EMPTY):
+    """Reads the word an entry spells out in a solution grid.
+
+    Args:
+        solution: A 2-D list representing the solution grid.
+        cells: The ordered list of ``(row, col)`` coordinates the entry occupies.
+        block: The ``"block"`` marker of the solution's file.
+        empty: The ``"empty"`` marker of the solution's file.
+
+    Returns:
+        The entry's letters joined into a single uppercase string.
+    """
+    return "".join(letter_at(solution, r, c, block, empty) for r, c in cells)
 
 
 def split_direction(key):
@@ -838,6 +862,98 @@ def rebuild_clue(original, number, text):
     return [number, text]
 
 
+def _clue_cells(clue):
+    """Reads the cells a clue dictionary names for its entry.
+
+    ipuz gives these as ``[column, row]`` pairs, one-based.
+
+    Args:
+        clue: A clue in ipuz form.
+
+    Returns:
+        A sorted tuple of ``(row, column)`` zero-based coordinates, or None if the clue
+        lists no cells that can be read.
+    """
+    if not isinstance(clue, dict):
+        return None
+    cells = clue.get("cells")
+    if not isinstance(cells, list) or not cells:
+        return None
+    try:
+        return tuple(sorted((int(row) - 1, int(col) - 1) for col, row in cells))
+    except (TypeError, ValueError):
+        return None
+
+
+def match_clues(clues, entries):
+    """Matches a puzzle's Across and Down clues to its entries.
+
+    Each clue is matched by the cells it lists, then by its number against the label of
+    an entry's first cell, then by its number against the standard number, unless that
+    number has already been matched as a label. A clue with no number takes the next
+    unmatched entry of its direction, in list order. A clue serving several entries,
+    given with ``"numbers"``, is matched to each of them.
+
+    Args:
+        clues: The ``"clues"`` mapping from an ipuz file, or None.
+        entries: The entry list produced by :func:`extract_entries`.
+
+    Returns:
+        A tuple ``(matched, unmatched)`` where ``matched`` holds, for each entry, its
+        clue or None, and ``unmatched`` counts the Across and Down clues matched to no
+        entry.
+    """
+    every_clue = []
+    by_cells = {}
+    by_number = {}
+    unnumbered = {"Across": [], "Down": []}
+
+    for direction in ("Across", "Down"):
+        for clue in clue_group(clues, direction)[1]:
+            index = len(every_clue)
+            every_clue.append(clue)
+
+            cells = _clue_cells(clue)
+            if cells is not None:
+                by_cells[cells] = index
+                continue
+
+            numbers = clue.get("numbers") if isinstance(clue, dict) else None
+            if isinstance(numbers, list) and numbers:
+                for number in numbers:
+                    by_number[(direction, normalise_number(number))] = index
+                continue
+
+            number = clue_number(clue)
+            if number is None:
+                unnumbered[direction].append(index)
+            else:
+                by_number[(direction, number)] = index
+
+    found = [by_cells.get(tuple(sorted(entry["cells"]))) for entry in entries]
+    labels_used = set()
+
+    for i, entry in enumerate(entries):
+        key = (entry["direction"], entry["label"])
+        if found[i] is None and key in by_number:
+            found[i] = by_number[key]
+            labels_used.add(key)
+
+    for i, entry in enumerate(entries):
+        key = (entry["direction"], str(entry["number"]))
+        if found[i] is None and key not in labels_used:
+            found[i] = by_number.get(key)
+
+    for i, entry in enumerate(entries):
+        queue = unnumbered[entry["direction"]]
+        if found[i] is None and queue:
+            found[i] = queue.pop(0)
+
+    matched = [None if index is None else every_clue[index] for index in found]
+    unmatched = len(every_clue) - len(set(found) - {None})
+    return matched, unmatched
+
+
 def plain_text(text):
     """Reduces an ipuz HTML string to plain text.
 
@@ -857,6 +973,24 @@ def plain_text(text):
     text = _LINE_BREAK.sub(" ", str(text))
     text = _FORMAT_TAG.sub("", text)
     return html.unescape(text)
+
+
+def has_many_values(cell):
+    """Tells whether a solution or saved cell cannot be reduced to one string.
+
+    Args:
+        cell: A single cell drawn from an ipuz solution or saved grid.
+
+    Returns:
+        True if the cell holds a list of values, or gives a value per direction.
+    """
+    if isinstance(cell, list):
+        return True
+    if isinstance(cell, dict):
+        return any(key not in _SINGLE_VALUE_KEYS for key in cell) or isinstance(
+            cell.get("value"), list
+        )
+    return False
 
 
 def describe_feature(feature, details=()):
@@ -909,8 +1043,8 @@ def detect_features(data):
             if value is None or value == "" or value is False:
                 continue
             if circles and key == "shapebg" and is_circle(value):
-                add(CIRCLES)
-            elif shaded and key == "color" and _color_rgb(value) is not None:
+                continue
+            if shaded and key == "color" and _color_rgb(value) is not None:
                 add(SHADED_SQUARES)
             elif key in _BAR_STYLE_KEYS:
                 add(BARS, key)
@@ -918,15 +1052,6 @@ def detect_features(data):
                 add(ORIENTED_STYLES, key)
             else:
                 add(STYLES, key)
-
-    def has_many_values(value):
-        if isinstance(value, list):
-            return True
-        if isinstance(value, dict):
-            return any(key not in _SINGLE_VALUE_KEYS for key in value) or isinstance(
-                value.get("value"), list
-            )
-        return False
 
     puzzle = data["puzzle"]
 
